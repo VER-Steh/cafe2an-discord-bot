@@ -87,7 +87,7 @@ JANGAN_CHAT_CHANNEL_KEYWORD = _env("JANGAN_CHAT_CHANNEL_KEYWORD", "jangan-chat")
 FOUNDER_ROLE_NAME = _env("FOUNDER_ROLE_NAME", "✦ Founder")  # F28 — /destroydata
 EXEMPT_ROLE_NAMES = _env_list(
     "EXEMPT_ROLE_NAMES",
-    ("✦ Founder", "◈ Administrator", "◆ Moderator", "◇ Staff", "CAFE2_AN", "⚙ Bots"),
+    ("✦ Founder", "◈ Administrator", "◆ Moderator", "◇ Staff", "SIMPUL", "⚙ Bots"),
 )
 WARNING_TITLE = "# 🚫 JANGAN CHAT DI SINI 🚫\n\n\n"
 WARNING_DESCRIPTION = (
@@ -151,7 +151,7 @@ GUILD_ID_RAW = os.getenv("GUILD_ID")
 
 WELCOME_CHANNEL_NAME = _env("WELCOME_CHANNEL_NAME", "👋・selamat-datang")
 WELCOME_FALLBACK_KEYWORD = _env("WELCOME_FALLBACK_KEYWORD", "selamat-datang")
-ABOUT_CHANNEL_KEYWORD = _env("ABOUT_CHANNEL_KEYWORD", "tentang-cafe2an")
+ABOUT_CHANNEL_KEYWORD = _env("ABOUT_CHANNEL_KEYWORD", "tentang-simpul")
 GUIDE_CHANNEL_KEYWORD = _env("GUIDE_CHANNEL_KEYWORD", "panduan-komunitas")
 INTRODUCTION_CHANNEL_KEYWORD = _env("INTRODUCTION_CHANNEL_KEYWORD", "perkenalan")
 GENERAL_CHANNEL_KEYWORD = _env("GENERAL_CHANNEL_KEYWORD", "general")

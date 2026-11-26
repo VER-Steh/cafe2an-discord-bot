@@ -16,7 +16,7 @@
 
 1. `main.py` tetap satu file; jangan memecah jadi cogs/package.
 2. Fitur harus tetap setara SIMPUL. Kalau ada perubahan perilaku, tulis dulu ke `docs/FEATURES.md`.
-3. Teks UI memakai `CAFE2_AN`. Role/channel default boleh tetap nama lama, tapi harus bisa dioverride lewat `.env`.
+3. Teks UI memakai `CAFE2_AN`. Nama role/channel default tetap memakai nama lama (`tentang-simpul`, role `SIMPUL`, dll.) dan wajib bisa dioverride lewat `.env`.
 4. Jangan menulis nilai `.env`, token, atau GUILD_ID ke kode/docs/repo.
 5. Jangan menyentuh database SIMPUL. Bot ini hanya memakai `data/cafe2an.db`.
 6. Sebelum commit, jalankan `py -m py_compile main.py` dan smoke test.

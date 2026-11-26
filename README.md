@@ -33,7 +33,7 @@ Semua nama penting bisa dioverride di `.env`; kalau kosong, `main.py` memakai de
 ```text
 WELCOME_CHANNEL_NAME        default: 👋・selamat-datang
 WELCOME_FALLBACK_KEYWORD    default: selamat-datang
-ABOUT_CHANNEL_KEYWORD       default: tentang-cafe2an
+ABOUT_CHANNEL_KEYWORD       default: tentang-simpul
 GUIDE_CHANNEL_KEYWORD       default: panduan-komunitas
 INTRODUCTION_CHANNEL_KEYWORD default: perkenalan
 GENERAL_CHANNEL_KEYWORD     default: general
@@ -44,7 +44,7 @@ NEWCOMER_ROLE_NAME          default: ○ Newcomer
 MEMBER_ROLE_NAME            default: ● Member
 FOUNDER_ROLE_NAME           default: ✦ Founder
 MANAGEMENT_CATEGORY_NAME    default: ⬡ MANAGEMENT
-EXEMPT_ROLE_NAMES           default: ✦ Founder,◈ Administrator,◆ Moderator,◇ Staff,CAFE2_AN,⚙ Bots
+EXEMPT_ROLE_NAMES           default: ✦ Founder,◈ Administrator,◆ Moderator,◇ Staff,SIMPUL,⚙ Bots
 GENDER_ROLE_MALE            default: ♂ Male,Male,Lelaki
 GENDER_ROLE_FEMALE          default: ♀ Female,Female,Perempuan
 ```

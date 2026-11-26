@@ -18,7 +18,7 @@
 ## Sudah dibuat
 
 - [x] `main.py` hasil port penuh dari SIMPUL, 22 command.
-- [x] Identitas UI `CAFE2_AN` tanpa sisa string `SIMPUL`/`simpul` di kode.
+- [x] Identitas UI `CAFE2_AN`; sisa string `SIMPUL`/`simpul` hanya pada default nama channel/role (sesuai pilihan "teks UI saja") dan bisa dioverride lewat `.env`.
 - [x] Warna `#C3B3A4` untuk embed, kartu, dan QR.
 - [x] Override nama channel/role lewat `.env`.
 - [x] `requirements.txt`, `Dockerfile`, workflow GitHub Actions.

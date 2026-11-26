@@ -100,7 +100,7 @@ dibersihkan dari `main.py`. Catatan: kolom **Hobi/minat** di `IntroductionModal`
 
 ### F7 — Pesan About
 
-- Channel dicari dengan kata kunci `tentang-cafe2an`.
+- Channel dicari dengan kata kunci `tentang-simpul` (bisa dioverride lewat `ABOUT_CHANNEL_KEYWORD`).
 - Isi: deskripsi CAFE2_AN, 6 poin aktivitas, ajakan santai, footer.
 - Pesan lama berformat embed **dihapus lalu dikirim ulang** supaya menjadi Components V2.
 - Pin gagal → dijelaskan di balasan perintah, tidak dibungkam.
