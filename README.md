@@ -51,15 +51,13 @@ GENDER_ROLE_FEMALE          default: ♀ Female,Female,Perempuan
 
 ## GitHub + Docker
 
-1. Buat **empty repository** baru, disarankan dengan nama `cafe2an-discord-bot` di akun `VER-Steh`.
-2. Inisialisasi dan push:
+1. Repo sudah dibuat: `https://github.com/VER-Steh/cafe2an-discord-bot` (private).
+2. Remote `origin` sudah terpasang dan commit pertama sudah di-push ke `main`. Untuk update berikutnya:
 
 ```powershell
-git init
 git add -A
-git commit -m "Initial CAFE2_AN bot"
-git remote add origin https://github.com/VER-Steh/cafe2an-discord-bot.git
-git push -u origin main
+git commit -m "Deskripsi perubahan"
+git push
 ```
 
 3. Push ke `main` memicu GitHub Actions membangun image:
@@ -67,6 +65,9 @@ git push -u origin main
 ```text
 ghcr.io/ver-steh/cafe2an-discord-bot:latest
 ```
+
+Karena repo private, image juga private: mini server perlu `docker login ghcr.io`
+dengan PAT yang punya akses `read:packages` sebelum `docker compose pull`.
 
 4. Di mini server, salin folder `deploy/` ke lokasi misalnya `/home/dki/hosting/bots/cafe2an-bot`, lalu:
 

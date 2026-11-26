@@ -9,8 +9,8 @@
 | Entry point | `main.py` (satu-satunya file kode utama) |
 | Warna embed | `#C3B3A4` (Cream Latte, dari logo) |
 | Database | `data/cafe2an.db` |
-| Repo | baru, disarankan `VER-Steh/cafe2an-discord-bot` |
-| Image | `ghcr.io/ver-steh/cafe2an-discord-bot:latest` |
+| Repo | `VER-Steh/cafe2an-discord-bot` (private, sudah ada) |
+| Image | `ghcr.io/ver-steh/cafe2an-discord-bot:latest` (private, perlu PAT `read:packages` di mini server) |
 
 ## Aturan
 

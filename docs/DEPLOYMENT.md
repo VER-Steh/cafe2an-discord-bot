@@ -2,23 +2,20 @@
 
 ## 1. Repo GitHub
 
-Repo belum dibuat otomatis karena tool GitHub CLI tidak tersedia di mesin ini. Buat repo **empty** dulu:
+Repo **sudah dibuat**: `https://github.com/VER-Steh/cafe2an-discord-bot` (private, mengikuti repo SIMPUL).
+Commit pertama `843b4fa` sudah di-push ke `main`, sehingga tidak perlu `git init` lagi.
 
-```text
-nama: cafe2an-discord-bot
-owner: VER-Steh
-public/private: bebas (GHCR perlu akses bila private)
-```
-
-Lalu di folder proyek:
+Untuk update berikutnya dari folder proyek:
 
 ```powershell
-git init
 git add -A
-git commit -m "Initial CAFE2_AN bot"
-git remote add origin https://github.com/VER-Steh/cafe2an-discord-bot.git
-git push -u origin main
+git commit -m "Deskripsi perubahan"
+git push
 ```
+
+> Karena repo private, GHCR image juga private. Mini server perlu `docker login ghcr.io`
+> dengan PAT yang punya akses `read:packages` (sama seperti penyiapan SIMPUL)
+> supaya `docker compose pull` berhasil.
 
 ## 2. Image
 

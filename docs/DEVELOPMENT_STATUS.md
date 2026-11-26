@@ -11,7 +11,9 @@
 | Entry point | `main.py` (satu file) |
 | Warna embed | `#C3B3A4` |
 | Database | `data/cafe2an.db` |
-| Image | `ghcr.io/<owner>/<repo>:latest` |
+| Image | `ghcr.io/ver-steh/cafe2an-discord-bot:latest` |
+| Repo | `VER-Steh/cafe2an-discord-bot` (private) |
+| Commit | `843b4fa` Initial CAFE2_AN bot with full SIMPUL feature parity |
 
 ## Sudah dibuat
 
@@ -24,8 +26,8 @@
 - [x] `README.md`, `FEATURES.md`, `DECISIONS.md`.
 - [x] `py -m py_compile main.py` lolos.
 - [x] Smoke test import + 22 command lolos (DB sementara).
-- [ ] GitHub repo dibuat dan remote di-push.
-- [ ] Image GHCR selesai dibuild.
+- [x] GitHub repo `VER-Steh/cafe2an-discord-bot` dibuat dan commit `843b4fa` di-push ke `main`.
+- [ ] Image GHCR selesai dibuild (workflow `45776748610` masih berjalan saat pengecekan terakhir).
 - [ ] Deploy ke mini server dan live test di server baru.
 
 ## Verifikasi yang sudah dijalankan
