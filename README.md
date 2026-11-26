@@ -49,6 +49,9 @@ GENDER_ROLE_MALE            default: ♂ Male,Male,Lelaki
 GENDER_ROLE_FEMALE          default: ♀ Female,Female,Perempuan
 ```
 
+Rekomendasi **warna role** (nama role tetap sama) ada di [`docs/ROLE_COLORS.md`](docs/ROLE_COLORS.md).
+Warna di-set manual di Discord; tidak ada perubahan `.env`.
+
 ## GitHub + Docker
 
 1. Repo sudah dibuat: `https://github.com/VER-Steh/cafe2an-discord-bot` (private).
