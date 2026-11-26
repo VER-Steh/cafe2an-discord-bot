@@ -1,0 +1,29 @@
+name: cafe2an-bot
+
+services:
+  bot:
+    image: ghcr.io/ver-steh/cafe2an-discord-bot:latest
+    container_name: cafe2an-bot
+    restart: unless-stopped
+
+    mem_limit: 512m
+    memswap_limit: 768m
+    cpus: 1.0
+    pids_limit: 128
+
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+    env_file:
+      - .env
+
+    volumes:
+      - ./data:/app/data
+
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"

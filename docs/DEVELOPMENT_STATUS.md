@@ -1,0 +1,42 @@
+# DEVELOPMENT STATUS — CAFE2_AN Discord Bot
+
+> Kondisi terakhir diverifikasi: **2026-11-26**.
+
+## Environment
+
+| Item | Nilai |
+| --- | --- |
+| Python | 3.13.5 |
+| discord.py | 2.7.1 |
+| Entry point | `main.py` (satu file) |
+| Warna embed | `#C3B3A4` |
+| Database | `data/cafe2an.db` |
+| Image | `ghcr.io/<owner>/<repo>:latest` |
+
+## Sudah dibuat
+
+- [x] `main.py` hasil port penuh dari SIMPUL, 22 command.
+- [x] Identitas UI `CAFE2_AN` tanpa sisa string `SIMPUL`/`simpul` di kode.
+- [x] Warna `#C3B3A4` untuk embed, kartu, dan QR.
+- [x] Override nama channel/role lewat `.env`.
+- [x] `requirements.txt`, `Dockerfile`, workflow GitHub Actions.
+- [x] `deploy/compose.yaml` + script update.
+- [x] `README.md`, `FEATURES.md`, `DECISIONS.md`.
+- [x] `py -m py_compile main.py` lolos.
+- [x] Smoke test import + 22 command lolos (DB sementara).
+- [ ] GitHub repo dibuat dan remote di-push.
+- [ ] Image GHCR selesai dibuild.
+- [ ] Deploy ke mini server dan live test di server baru.
+
+## Verifikasi yang sudah dijalankan
+
+```text
+py -m py_compile main.py     -> OK
+smoke_cafe2an.py             -> SMOKE_OK, COMMAND_COUNT 22
+```
+
+## Catatan
+
+- Bot belum dijalankan live; tidak ada perubahan pada server Discord mana pun.
+- `.env`, `data/cafe2an.db`, dan token tidak pernah ditulis ke repo.
+- Monitoring tidak perlu diubah; cAdvisor sudah mencakup container baru.

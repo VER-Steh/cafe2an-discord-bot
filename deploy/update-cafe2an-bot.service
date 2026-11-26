@@ -1,0 +1,9 @@
+[Unit]
+Description=Update CAFE2_AN Discord Bot from GHCR
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/bot-hosting/update-cafe2an-bot.sh

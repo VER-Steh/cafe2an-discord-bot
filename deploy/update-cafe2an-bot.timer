@@ -1,0 +1,9 @@
+[Unit]
+Description=Check for CAFE2_AN Discord Bot Updates
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target
