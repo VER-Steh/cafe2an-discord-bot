@@ -877,9 +877,8 @@ class WelcomeLayout(discord.ui.LayoutView):
 
         container = discord.ui.Container(accent_colour=discord.Colour(EMBED_COLOR))
 
-        # Tag role Member dipakai di ajakan verifikasi (fallback kalau role belum ada)
-        member_role = discord.utils.get(guild.roles, name=MEMBER_ROLE_NAME)
-        member_tag = member_role.mention if member_role else "● Member"
+        # Nama role ditulis biasa, tanpa mention, supaya tidak men-tag @Member.
+        member_tag = "member"
 
         # Banner
         if with_banner:
