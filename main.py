@@ -2361,6 +2361,32 @@ class IntroductionModal(discord.ui.Modal, title="Buat perkenalan"):
                 "kalau role Member belum muncul."
             )
 
+        member_role_obj = discord.utils.get(guild.roles, name=MEMBER_ROLE_NAME)
+        already_member = (
+            member_role_obj is not None and member_role_obj in interaction.user.roles
+        )
+
+        # Verifikasi dulu, baru role umur/gender. Ini mencegah state buruk:
+        # umur/gender sudah ada tapi Member gagal diberikan.
+        verifikasi_note = ""
+        role_member = member_role_obj if already_member else None
+        if not already_member:
+            try:
+                verifikasi_note, role_member = await finish_verification(
+                    interaction.user, guild
+                )
+            except Exception as e:
+                log.exception("Gagal menyelesaikan verifikasi otomatis", exc_info=e)
+                verifikasi_note = "Verifikasi otomatis gagal; hubungi pengurus CAFE2_AN."
+                role_member = None
+            if role_member is None:
+                await kirim_balasan(
+                    f"Perkenalanmu sudah terkirim ke {channel.mention}. "
+                    f"[Lihat pesannya]({posted.jump_url}).{thread_info} "
+                    f"{verifikasi_note}{catatan}"
+                )
+                return
+
         role_note = ""
         role_umur = None
         try:
@@ -2386,15 +2412,16 @@ class IntroductionModal(discord.ui.Modal, title="Buat perkenalan"):
             log.exception("Gagal memberi role gender setelah perkenalan", exc_info=e)
             gender_note = " Role gender belum bisa diberikan."
 
-        # Verifikasi langsung selesai — tidak ada tombol "Selesai & jadi Member"
-        try:
-            verifikasi_note, role_member = await finish_verification(
-                interaction.user, guild
-            )
-        except Exception as e:
-            log.exception("Gagal menyelesaikan verifikasi otomatis", exc_info=e)
-            verifikasi_note = "Verifikasi otomatis gagal; hubungi pengurus CAFE2_AN."
-            role_member = None
+        # Untuk member yang sudah terverifikasi, pastikan status Member tetap lengkap.
+        if already_member:
+            try:
+                verifikasi_note, role_member = await finish_verification(
+                    interaction.user, guild
+                )
+            except Exception as e:
+                log.exception("Gagal memastikan verifikasi member", exc_info=e)
+                verifikasi_note = "Gagal memastikan role Member; hubungi pengurus CAFE2_AN."
+                role_member = discord.utils.get(guild.roles, name=MEMBER_ROLE_NAME)
 
         # Satu baris log untuk seluruh role onboarding, bukan empat entri terpisah.
         peran = [
@@ -2414,7 +2441,7 @@ class IntroductionModal(discord.ui.Modal, title="Buat perkenalan"):
         await kirim_balasan(
             f"Perkenalanmu sudah terkirim ke {channel.mention}. "
             f"[Lihat pesannya]({posted.jump_url}).{thread_info}{role_note}{gender_note}"
-            f" {verifikasi_note}{catatan}"
+            f" {verifikasi_note}{catatan}".strip()
         )
 
     async def on_error(self, interaction: discord.Interaction, error: Exception) -> None:
@@ -2831,6 +2858,29 @@ async def start_onboarding(interaction: discord.Interaction) -> None:
             ephemeral=True,
         )
         return
+
+    # Recovery: user sudah isi perkenalan/umur/gender tapi role Member hilang.
+    # Lengkapi verifikasi tanpa memaksa isi ulang, supaya tidak ada state setengah jadi.
+    if has_introduction_done(member.id):
+        try:
+            verifikasi_note, recovered_role = await finish_verification(member, guild)
+        except Exception as e:
+            log.exception("Recovery verifikasi gagal untuk %s", member.id, exc_info=e)
+            verifikasi_note, recovered_role = (
+                "Verifikasi otomatis gagal; hubungi pengurus CAFE2_AN.",
+                None,
+            )
+        if recovered_role is not None:
+            await interaction.response.send_message(
+                f"{verifikasi_note} Aksesmu sudah dilengkapi.",
+                ephemeral=True,
+            )
+            return
+        log.warning(
+            "Recovery verifikasi belum berhasil untuk %s: %s",
+            member.id,
+            verifikasi_note,
+        )
 
     await interaction.response.send_message(
         embed=step_one_embed(),
