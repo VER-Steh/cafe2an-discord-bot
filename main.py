@@ -2906,15 +2906,29 @@ async def finish_verification(member: discord.Member, guild: discord.Guild):
             None,
         )
 
-    if member_role >= guild.me.top_role or not guild.me.guild_permissions.manage_roles:
-        log.error(
-            "Bot tidak dapat memberi role '%s': posisi role bot harus di atasnya "
-            "dan bot harus punya Manage Roles.",
-            member_role.name,
-        )
+    me = guild.me
+    missing_manage_roles = not (me and me.guild_permissions.manage_roles)
+    role_too_high = bool(me and member_role >= me.top_role)
+    if missing_manage_roles or role_too_high:
+        reasons = []
+        if me is None:
+            reasons.append("data bot di server belum siap (guild.me kosong)")
+        if missing_manage_roles and me is not None:
+            reasons.append("bot tidak punya izin Manage Roles")
+        if role_too_high:
+            top = me.top_role
+            reasons.append(
+                f"role '{member_role.name}' (posisi {member_role.position}) "
+                f"tidak boleh di atas/sama dengan role tertinggi bot "
+                f"'{top.name}' (posisi {top.position})"
+            )
+        alasan = "; ".join(reasons)
+        log.error("Bot tidak dapat memberi role '%s': %s", member_role.name, alasan)
         return (
-            "Verifikasi belum selesai: izin bot kurang untuk memberi role Member. "
-            "Hubungi pengurus CAFE2_AN ya.",
+            "Verifikasi belum selesai: bot belum bisa memberi role Member. "
+            f"Detail: {alasan}. "
+            "Minta admin cek: di Server Settings → Roles, role bot CAFE2_AN harus "
+            "DI ATAS role Member, dan bot harus punya Manage Roles.",
             None,
         )
 
@@ -2926,7 +2940,9 @@ async def finish_verification(member: discord.Member, guild: discord.Guild):
     except discord.Forbidden:
         log.error("Forbidden saat mengubah role verifikasi untuk %s.", member)
         return (
-            "Verifikasi belum selesai: izin bot kurang. Hubungi pengurus CAFE2_AN ya.",
+            "Verifikasi belum selesai: Discord menolak perubahan role (Forbidden). "
+            "Biasanya role bot CAFE2_AN masih DI BAWAH role Member di Server Settings → Roles, "
+            "atau bot tidak punya Manage Roles. Hubungi pengurus CAFE2_AN ya.",
             None,
         )
     except discord.HTTPException as e:
