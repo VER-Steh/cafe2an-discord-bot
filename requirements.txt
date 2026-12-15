@@ -2,4 +2,3 @@ discord.py>=2.6,<3
 aiohttp
 tzdata
 python-dotenv>=1.0.1
-Pillow>=10.0.0

@@ -13,7 +13,6 @@ import sqlite3
 import sys
 import time
 from contextlib import closing
-from io import BytesIO
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,13 +23,6 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 from dotenv import load_dotenv
-
-try:
-    from PIL import Image, ImageDraw, ImageFilter
-    PILLOW_READY = True
-except ImportError:  # pragma: no cover - fallback saat dependency belum terpasang
-    Image = ImageDraw = ImageFilter = None
-    PILLOW_READY = False
 
 # ------------------------------------------------------------------
 # KONFIGURASI
@@ -69,10 +61,6 @@ RULES_TEXT = (
     "4. Hormati privasi\n\n"
     "5. Dilarang melakukan penipuan dan menyebarkan konten berbahaya.```"
 )
-# F31 — banner opsional kartu challange (sama polanya dengan about.png).
-# Taruh file di assets/challange.png kalau mau dipakai; kalau tidak ada,
-# kartu challange tetap dikirim tanpa gambar.
-CHALLENGE_IMAGE_PATH = BASE_DIR / "assets" / "challange.png"
 
 # F34/F35 — port dari bot_komunitas.py. Pesan dan endpoint sengaja tidak
 # diterjemahkan supaya perilakunya identik dengan bot lama.
@@ -220,7 +208,7 @@ if not GUILD_ID_RAW or not GUILD_ID_RAW.strip().isdigit():
 GUILD_ID = int(GUILD_ID_RAW.strip())
 GUILD_OBJECT = discord.Object(id=GUILD_ID)
 
-BOT_VERSION = "v1.4.3"
+BOT_VERSION = "v1.4.4"
 # Default ID pemilik project; bisa ditimpa lewat RESTART_NOTIFY_USER_ID di .env.
 RESTART_NOTIFY_USER_ID_RAW = os.getenv(
     "RESTART_NOTIFY_USER_ID", "1375751076829204530"
@@ -1866,95 +1854,6 @@ async def sync_gender_role(guild: discord.Guild, member: discord.Member, gender:
 # ------------------------------------------------------------------
 # F31 — CHALLENGE (kartu, pop-up, dan pemilihan pemenang)
 # ------------------------------------------------------------------
-def build_challenge_banner():
-    """F31 — banner kartu challange, return None kalau file tidak ada.
-
-    Mengikuti pola build_about_message(): file opsional di assets/, jadi kartu
-    tetap tampil walau gambarnya belum ditambahkan pemilik.
-    """
-    if not CHALLENGE_IMAGE_PATH.is_file():
-        log.info(
-            "Banner challange tidak ditemukan di %s — kartu dikirim tanpa gambar.",
-            CHALLENGE_IMAGE_PATH,
-        )
-        return None
-    try:
-        return discord.File(CHALLENGE_IMAGE_PATH, filename="challange.png")
-    except OSError as e:
-        log.warning("Gagal membuka banner challange %s: %s", CHALLENGE_IMAGE_PATH, e)
-        return None
-
-
-def build_challenge_poster(uploaded: discord.File | None = None) -> discord.File | None:
-    """F31 — poster banner horizontal 1200x420 untuk kartu challange.
-
-    Hasilnya: gradien gelap kecokelatan, cahaya cream lembut, sudut membulat,
-    dan gambar pertama hasil FileUpload (jika ada) disisipkan di tengah supaya
-    tidak tampak sebagai ilustrasi lepas. Fallback ke banner statis bila Pillow
-    belum terpasang.
-    """
-    if not PILLOW_READY:
-        log.warning(
-            "Pillow belum terpasang; poster challange memakai banner statis jika ada."
-        )
-        return build_challenge_banner()
-
-    lebar, tinggi = 1200, 420
-    atas = (92, 78, 68)
-    bawah = (52, 45, 40)
-    lanczos = Image.Resampling.LANCZOS if hasattr(Image, "Resampling") else Image.LANCZOS
-
-    kanvas = Image.new("RGB", (lebar, tinggi))
-    gores = ImageDraw.Draw(kanvas)
-    for y in range(tinggi):
-        rasio = y / max(1, tinggi - 1)
-        warna = tuple(int(atas[i] + (bawah[i] - atas[i]) * rasio) for i in range(3))
-        gores.line((0, y, lebar, y), fill=warna)
-
-    # Cahaya cream lembut di kiri-atas (nuansa #C3B3A4, tidak menyilaukan).
-    cahaya = Image.new("L", (lebar, tinggi), 0)
-    dc = ImageDraw.Draw(cahaya)
-    dc.ellipse((-260, -300, 760, 560), fill=70)
-    cahaya = cahaya.filter(ImageFilter.GaussianBlur(110))
-    kanvas = Image.composite(
-        Image.new("RGB", (lebar, tinggi), (236, 220, 200)), kanvas, cahaya
-    )
-
-    if uploaded is not None:
-        try:
-            uploaded.fp.seek(0)
-            gambar = Image.open(uploaded.fp).convert("RGBA")
-            gambar.thumbnail((1080, 310), lanczos)
-            x = (lebar - gambar.width) // 2
-            y = (tinggi - gambar.height) // 2
-            kanvas.paste(gambar, (x, y), gambar)
-        except (OSError, ValueError, AttributeError) as e:
-            log.warning("Gagal menyisipkan gambar ke poster challange: %s", e)
-        finally:
-            # Kembalikan pointer supaya berkas asli tetap bisa dikirim utuh.
-            try:
-                uploaded.fp.seek(0)
-            except (OSError, ValueError):
-                pass
-    else:
-        label = Image.new("RGBA", (420, 120), (0, 0, 0, 0))
-        dl = ImageDraw.Draw(label)
-        dl.text((18, 18), "POSTER", fill=(236, 220, 200, 235))
-        label = label.resize((840, 240), lanczos)
-        kanvas.paste(label, ((lebar - 840) // 2, (tinggi - 240) // 2), label)
-
-    # Sudut membulat: area di luar radius jadi transparan.
-    topeng = Image.new("L", (lebar, tinggi), 0)
-    dt = ImageDraw.Draw(topeng)
-    dt.rounded_rectangle((0, 0, lebar - 1, tinggi - 1), radius=30, fill=255)
-    kanvas.putalpha(topeng)
-
-    buffer = BytesIO()
-    kanvas.save(buffer, format="PNG")
-    buffer.seek(0)
-    return discord.File(buffer, filename="challange.png")
-
-
 class ChallengeLayout(discord.ui.LayoutView):
     """Kartu challange Components V2 — urutan mengikuti Preview final.
 
@@ -1966,7 +1865,7 @@ class ChallengeLayout(discord.ui.LayoutView):
 
     def __init__(self, number: int, code: str, challenge_text: str,
                  reward_text: str, attachments: list[str] | None = None,
-                 with_banner: bool = False, deadline: str = ""):
+                 deadline: str = ""):
         super().__init__(timeout=None)
         # Kode tetap disimpan sebagai arsip & dipakai pengumuman pemenang,
         # tapi sengaja TIDAK ditampilkan di kartu (permintaan pemilik).
@@ -1981,8 +1880,11 @@ class ChallengeLayout(discord.ui.LayoutView):
             accent_colour=discord.Colour(CHALLENGE_EMBED_COLOR)
         )
 
-        # 1. Judul + subline dipisah jadi dua TextDisplay supaya `-#` benar-benar
-        #    berada di awal bloknya sendiri (gaya subheader kecil Discord).
+        # 1. Judul + subline dipisah jadi dua TextDisplay. Payload yang dikirim
+        #    sudah diverifikasi persis `-# OPEN • xx/50` (tanpa escape/spasi
+        #    di depan). Kalau klien tetap merender polos, itu berarti parser
+        #    markdown Components V2 tidak menerapkan subtext `-#` (bisa terjadi
+        #    walau docs menyebut "regular markdown rules").
         container.add_item(
             discord.ui.TextDisplay(
                 f"**✦ CHALLANGES CAFE2_AN · {number:02d}/{CHALLENGE_TOTAL}**"
@@ -1992,18 +1894,17 @@ class ChallengeLayout(discord.ui.LayoutView):
             discord.ui.TextDisplay(f"-# OPEN • {number:02d}/{CHALLENGE_TOTAL}")
         )
 
-        # 2. Area poster — SATU banner horizontal lebar di atas, langsung di
-        #    bawah status. Gambar upload sudah digabung ke banner ini oleh
-        #    build_challenge_poster(), jadi tidak ada ilustrasi lepas di tengah.
+        # 2. Gambar hasil upload tampil APA ADANYA di atas (tanpa background,
+        #    tanpa bingkai, tanpa komposit Pillow). Kalau tidak ada upload,
+        #    tidak ada kotak poster buatan.
         ekstensi_gambar = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
-        if with_banner:
-            container.add_item(
-                discord.ui.MediaGallery(
-                    discord.MediaGalleryItem(
-                        "attachment://challange.png", description="POSTER"
-                    )
-                )
-            )
+        gambar = [
+            discord.MediaGalleryItem(url, description=f"POSTER {i + 1}")
+            for i, url in enumerate(attachments)
+            if str(url).lower().endswith(ekstensi_gambar)
+        ]
+        if gambar:
+            container.add_item(discord.ui.MediaGallery(*gambar[:10]))
 
         container.add_item(
             discord.ui.Separator(visible=False, spacing=discord.SeparatorSpacing.small)
@@ -2112,39 +2013,25 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
         # nomor diambil setelah defer: butuh satu query DB sebelum kirim kartu
         await interaction.response.defer(ephemeral=True)
 
-        # Unduh dulu berkas hasil FileUpload modal. Gambar pertama dipakai sebagai
-        # isi poster banner; berkas lain tetap dikirim sebagai lampiran arsip.
-        # Yang gagal diunduh dibuang supaya attachment:// tidak merujuk ke file kosong.
+        # Unduh berkas hasil FileUpload modal, lalu tampilkan gambar apa adanya
+        # lewat MediaGallery di kartu. Yang gagal diunduh dibuang supaya
+        # attachment:// tidak merujuk ke file kosong.
         attachments: list[discord.Attachment] = []
-        uploaded_files: list[discord.File] = []
+        files: list[discord.File] = []
         for lampiran in self.lampiran.values:
             try:
-                uploaded_files.append(await lampiran.to_file())
+                files.append(await lampiran.to_file())
                 attachments.append(lampiran)
             except (discord.HTTPException, discord.Forbidden, OSError) as e:
                 log.warning(
                     "Gagal mengunduh lampiran challenge %s: %s", lampiran.filename, e
                 )
 
-        ekstensi_gambar = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
-        first_image = next(
-            (
-                berkas for berkas in uploaded_files
-                if str(berkas.filename).lower().endswith(ekstensi_gambar)
-            ),
-            None,
-        )
-        poster = build_challenge_poster(first_image)
-        files: list[discord.File] = (
-            ([poster] if poster is not None else []) + uploaded_files
-        )
-
         nomor = next_challenge_number(guild.id)
         code = challenge_code(nomor)
         view = ChallengeLayout(
             nomor, code, challenge_text, reward_text,
             [f"attachment://{a.filename}" for a in attachments],
-            with_banner=poster is not None,
             deadline=deadline,
         )
         try:
