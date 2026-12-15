@@ -208,7 +208,7 @@ if not GUILD_ID_RAW or not GUILD_ID_RAW.strip().isdigit():
 GUILD_ID = int(GUILD_ID_RAW.strip())
 GUILD_OBJECT = discord.Object(id=GUILD_ID)
 
-BOT_VERSION = "v1.4.4"
+BOT_VERSION = "v1.4.5"
 # Default ID pemilik project; bisa ditimpa lewat RESTART_NOTIFY_USER_ID di .env.
 RESTART_NOTIFY_USER_ID_RAW = os.getenv(
     "RESTART_NOTIFY_USER_ID", "1375751076829204530"
@@ -1854,91 +1854,37 @@ async def sync_gender_role(guild: discord.Guild, member: discord.Member, gender:
 # ------------------------------------------------------------------
 # F31 — CHALLENGE (kartu, pop-up, dan pemilihan pemenang)
 # ------------------------------------------------------------------
-class ChallengeLayout(discord.ui.LayoutView):
-    """Kartu challange Components V2 — urutan mengikuti Preview final.
+EKSTENSI_GAMBAR_EMBED = (".png", ".jpg", ".jpeg", ".gif", ".webp")
 
-    Urutan: Judul → status (-#) → media/poster → LOMBA → HADIAH → DEADLINE.
-    Catatan platform: Discord Components V2 tidak menyediakan layout 2 kolom
-    teks bebas, jadi LOMBA/HADIAH tetap berurutan vertikal (bukan dummy
-    garis horizontal panjang yang menyesatkan).
-    """
+# Discord Embed tidak punya divider vertikal. Field inline ke-3 dipakai sebagai
+# kolom tengah berisi garis putus-putus + diamond kecil, supaya LOMBA/HADIAH
+# tetap sejajar (bukan turun ke satu kolom) dan ornamen tidak jadi fokus.
+DIAMOND_DIVIDER = "⋮\n⋮\n◇\n⋮\n⋮"
 
-    def __init__(self, number: int, code: str, challenge_text: str,
-                 reward_text: str, attachments: list[str] | None = None,
-                 deadline: str = ""):
-        super().__init__(timeout=None)
-        # Kode tetap disimpan sebagai arsip & dipakai pengumuman pemenang,
-        # tapi sengaja TIDAK ditampilkan di kartu (permintaan pemilik).
-        self.code = code
 
-        if attachments is None:
-            attachments = []
-        elif isinstance(attachments, str):
-            attachments = [attachments] if attachments else []
+def _potong_field(teks: str | None, batas: int = 1024) -> str:
+    teks = (teks or "").strip() or "-"
+    return teks if len(teks) <= batas else teks[: batas - 1] + "…"
 
-        container = discord.ui.Container(
-            accent_colour=discord.Colour(CHALLENGE_EMBED_COLOR)
-        )
 
-        # 1. Judul + subline dipisah jadi dua TextDisplay. Payload yang dikirim
-        #    sudah diverifikasi persis `-# OPEN • xx/50` (tanpa escape/spasi
-        #    di depan). Kalau klien tetap merender polos, itu berarti parser
-        #    markdown Components V2 tidak menerapkan subtext `-#` (bisa terjadi
-        #    walau docs menyebut "regular markdown rules").
-        container.add_item(
-            discord.ui.TextDisplay(
-                f"**✦ CHALLANGES CAFE2_AN · {number:02d}/{CHALLENGE_TOTAL}**"
-            )
-        )
-        container.add_item(
-            discord.ui.TextDisplay(f"-# OPEN • {number:02d}/{CHALLENGE_TOTAL}")
-        )
-
-        # 2. Gambar hasil upload tampil APA ADANYA di atas (tanpa background,
-        #    tanpa bingkai, tanpa komposit Pillow). Kalau tidak ada upload,
-        #    tidak ada kotak poster buatan.
-        ekstensi_gambar = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
-        gambar = [
-            discord.MediaGalleryItem(url, description=f"POSTER {i + 1}")
-            for i, url in enumerate(attachments)
-            if str(url).lower().endswith(ekstensi_gambar)
-        ]
-        if gambar:
-            container.add_item(discord.ui.MediaGallery(*gambar[:10]))
-
-        container.add_item(
-            discord.ui.Separator(visible=False, spacing=discord.SeparatorSpacing.small)
-        )
-
-        # 3. Isi challenge & hadiah ditulis apa adanya supaya format bebas dan
-        #    mention @user / #channel (termasuk voice) tetap dirender.
-        container.add_item(
-            discord.ui.TextDisplay(f"**LOMBA**\n{challenge_text}")
-        )
-        # Pemisah antarblok memakai padding tak terlihat, bukan garis horizontal
-        # panjang `┄┄┄ ⋄ ┄┄┄` yang sebelumnya salah posisi.
-        container.add_item(
-            discord.ui.Separator(visible=False, spacing=discord.SeparatorSpacing.small)
-        )
-        container.add_item(
-            discord.ui.TextDisplay(f"**HADIAH**\n{reward_text}")
-        )
-
-        container.add_item(
-            discord.ui.Separator(visible=False, spacing=discord.SeparatorSpacing.small)
-        )
-        container.add_item(
-            discord.ui.TextDisplay(f"**DEADLINE**\n{deadline or '-'}")
-        )
-
-        # 4. File non-gambar tetap dilampirkan, tapi setelah DEADLINE — bukan
-        #    sebagai "poster" dan bukan sebagai footer.
-        for url in attachments:
-            if not str(url).lower().endswith(ekstensi_gambar):
-                container.add_item(discord.ui.File(url))
-
-        # Tidak ada footer: kartu berakhir rapi setelah DEADLINE / file.
-        self.add_item(container)
+def build_challenge_embed(number: int, challenge_text: str, reward_text: str,
+                          deadline: str = "", poster_name: str = "") -> discord.Embed:
+    """Kartu challange: judul, status, LOMBA ⋮◇⋮ HADIAH, DEADLINE, poster bawah."""
+    embed = discord.Embed(
+        title=f"✦ CHALLANGES CAFE2_AN · {number:02d}/{CHALLENGE_TOTAL}",
+        description=f"-# OPEN • {number:02d}/{CHALLENGE_TOTAL}",
+        color=CHALLENGE_EMBED_COLOR,
+    )
+    # Tiga field inline = tiga kolom sejajar: kiri LOMBA, tengah ornamen,
+    # kanan HADIAH. Nama kolom tengah sengaja kosong (spasi biasa, bukan
+    # spasi unicode) supaya tidak menambah teks di kartu.
+    embed.add_field(name="LOMBA", value=_potong_field(challenge_text), inline=True)
+    embed.add_field(name=" ", value=DIAMOND_DIVIDER, inline=True)
+    embed.add_field(name="HADIAH", value=_potong_field(reward_text), inline=True)
+    embed.add_field(name="DEADLINE", value=_potong_field(deadline), inline=False)
+    if poster_name:
+        embed.set_image(url=f"attachment://{poster_name}")
+    return embed
 
 
 class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
@@ -2013,14 +1959,18 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
         # nomor diambil setelah defer: butuh satu query DB sebelum kirim kartu
         await interaction.response.defer(ephemeral=True)
 
-        # Unduh berkas hasil FileUpload modal, lalu tampilkan gambar apa adanya
-        # lewat MediaGallery di kartu. Yang gagal diunduh dibuang supaya
-        # attachment:// tidak merujuk ke file kosong.
         attachments: list[discord.Attachment] = []
         files: list[discord.File] = []
+        poster_name = ""
         for lampiran in self.lampiran.values:
             try:
-                files.append(await lampiran.to_file())
+                ext = Path(lampiran.filename).suffix.lower()
+                if not poster_name and ext in EKSTENSI_GAMBAR_EMBED:
+                    # Nama aman tanpa spasi supaya attachment:// valid.
+                    poster_name = f"poster{ext}"
+                    files.append(await lampiran.to_file(filename=poster_name))
+                else:
+                    files.append(await lampiran.to_file())
                 attachments.append(lampiran)
             except (discord.HTTPException, discord.Forbidden, OSError) as e:
                 log.warning(
@@ -2029,14 +1979,12 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
 
         nomor = next_challenge_number(guild.id)
         code = challenge_code(nomor)
-        view = ChallengeLayout(
-            nomor, code, challenge_text, reward_text,
-            [f"attachment://{a.filename}" for a in attachments],
-            deadline=deadline,
+        embed = build_challenge_embed(
+            nomor, challenge_text, reward_text, deadline, poster_name
         )
         try:
             posted = await channel.send(
-                view=view,
+                embed=embed,
                 files=files,
                 allowed_mentions=discord.AllowedMentions(
                     users=True, roles=True, everyone=False
