@@ -212,6 +212,10 @@ if not GUILD_ID_RAW or not GUILD_ID_RAW.strip().isdigit():
 GUILD_ID = int(GUILD_ID_RAW.strip())
 GUILD_OBJECT = discord.Object(id=GUILD_ID)
 
+BOT_VERSION = "v1.4.1"
+RESTART_NOTIFY_USER_ID_RAW = os.getenv("RESTART_NOTIFY_USER_ID", "").strip()
+RESTART_NOTIFY_USER_ID = int(RESTART_NOTIFY_USER_ID_RAW) if RESTART_NOTIFY_USER_ID_RAW.isdigit() else None
+
 
 # ------------------------------------------------------------------
 # DATABASE (SQLite)
@@ -3044,6 +3048,30 @@ class SimpulBot(commands.Bot):
                 "Periksa GUILD_ID atau undang ulang bot.",
                 GUILD_ID,
             )
+
+        # Kirim DM notifikasi restart sekali per proses bot (bukan tiap reconnect).
+        if getattr(self, "_restart_notify_sent", False):
+            return
+        self._restart_notify_sent = True
+        if RESTART_NOTIFY_USER_ID is None:
+            log.info("RESTART_NOTIFY_USER_ID belum diisi; DM restart dilewati.")
+            return
+        try:
+            owner = await self.fetch_user(RESTART_NOTIFY_USER_ID)
+            await owner.send(
+                "✅ Bot CAFE2_AN sudah di-restart dan siap.\n"
+                f"Silakan coba update terbaru — versi **{BOT_VERSION}**."
+            )
+            log.info("DM restart terkirim ke user %s (versi %s).", owner.id, BOT_VERSION)
+        except discord.NotFound:
+            log.error("DM restart gagal: user %s tidak ditemukan.", RESTART_NOTIFY_USER_ID)
+        except discord.Forbidden:
+            log.error(
+                "DM restart gagal: user %s menutup DM / bot diblokir.",
+                RESTART_NOTIFY_USER_ID,
+            )
+        except discord.HTTPException as e:
+            log.warning("DM restart gagal ke %s: %s", RESTART_NOTIFY_USER_ID, e)
 
     async def on_message(self, message: discord.Message):
         # F10 — auto-kick di channel hasil /postwarningchat
