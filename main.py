@@ -1939,10 +1939,6 @@ class ChallengeLayout(discord.ui.LayoutView):
             if not str(url).lower().endswith(ekstensi_gambar):
                 container.add_item(discord.ui.File(url))
 
-        container.add_item(
-            discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small)
-        )
-        container.add_item(discord.ui.TextDisplay(f"-# {FOOTER_TEXT}"))
         self.add_item(container)
 
 
