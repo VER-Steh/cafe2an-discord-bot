@@ -13,6 +13,7 @@ import sqlite3
 import sys
 import time
 from contextlib import closing
+from io import BytesIO
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,6 +24,13 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 from dotenv import load_dotenv
+
+try:
+    from PIL import Image, ImageDraw, ImageFilter
+    PILLOW_READY = True
+except ImportError:  # pragma: no cover - fallback saat dependency belum terpasang
+    Image = ImageDraw = ImageFilter = None
+    PILLOW_READY = False
 
 # ------------------------------------------------------------------
 # KONFIGURASI
@@ -1877,6 +1885,76 @@ def build_challenge_banner():
         return None
 
 
+def build_challenge_poster(uploaded: discord.File | None = None) -> discord.File | None:
+    """F31 — poster banner horizontal 1200x420 untuk kartu challange.
+
+    Hasilnya: gradien gelap kecokelatan, cahaya cream lembut, sudut membulat,
+    dan gambar pertama hasil FileUpload (jika ada) disisipkan di tengah supaya
+    tidak tampak sebagai ilustrasi lepas. Fallback ke banner statis bila Pillow
+    belum terpasang.
+    """
+    if not PILLOW_READY:
+        log.warning(
+            "Pillow belum terpasang; poster challange memakai banner statis jika ada."
+        )
+        return build_challenge_banner()
+
+    lebar, tinggi = 1200, 420
+    atas = (92, 78, 68)
+    bawah = (52, 45, 40)
+    lanczos = Image.Resampling.LANCZOS if hasattr(Image, "Resampling") else Image.LANCZOS
+
+    kanvas = Image.new("RGB", (lebar, tinggi))
+    gores = ImageDraw.Draw(kanvas)
+    for y in range(tinggi):
+        rasio = y / max(1, tinggi - 1)
+        warna = tuple(int(atas[i] + (bawah[i] - atas[i]) * rasio) for i in range(3))
+        gores.line((0, y, lebar, y), fill=warna)
+
+    # Cahaya cream lembut di kiri-atas (nuansa #C3B3A4, tidak menyilaukan).
+    cahaya = Image.new("L", (lebar, tinggi), 0)
+    dc = ImageDraw.Draw(cahaya)
+    dc.ellipse((-260, -300, 760, 560), fill=70)
+    cahaya = cahaya.filter(ImageFilter.GaussianBlur(110))
+    kanvas = Image.composite(
+        Image.new("RGB", (lebar, tinggi), (236, 220, 200)), kanvas, cahaya
+    )
+
+    if uploaded is not None:
+        try:
+            uploaded.fp.seek(0)
+            gambar = Image.open(uploaded.fp).convert("RGBA")
+            gambar.thumbnail((1080, 310), lanczos)
+            x = (lebar - gambar.width) // 2
+            y = (tinggi - gambar.height) // 2
+            kanvas.paste(gambar, (x, y), gambar)
+        except (OSError, ValueError, AttributeError) as e:
+            log.warning("Gagal menyisipkan gambar ke poster challange: %s", e)
+        finally:
+            # Kembalikan pointer supaya berkas asli tetap bisa dikirim utuh.
+            try:
+                uploaded.fp.seek(0)
+            except (OSError, ValueError):
+                pass
+    else:
+        label = Image.new("RGBA", (420, 120), (0, 0, 0, 0))
+        dl = ImageDraw.Draw(label)
+        dl.text((18, 18), "POSTER", fill=(236, 220, 200, 235))
+        label = label.resize((840, 240), lanczos)
+        kanvas.paste(label, ((lebar - 840) // 2, (tinggi - 240) // 2), label)
+
+    # Sudut membulat: area di luar radius jadi transparan.
+    topeng = Image.new("L", (lebar, tinggi), 0)
+    dt = ImageDraw.Draw(topeng)
+    dt.rounded_rectangle((0, 0, lebar - 1, tinggi - 1), radius=30, fill=255)
+    kanvas.putalpha(topeng)
+
+    buffer = BytesIO()
+    kanvas.save(buffer, format="PNG")
+    buffer.seek(0)
+    return discord.File(buffer, filename="challange.png")
+
+
 class ChallengeLayout(discord.ui.LayoutView):
     """Kartu challange Components V2 — urutan mengikuti Preview final.
 
@@ -1914,22 +1992,18 @@ class ChallengeLayout(discord.ui.LayoutView):
             discord.ui.TextDisplay(f"-# OPEN • {number:02d}/{CHALLENGE_TOTAL}")
         )
 
-        # 2. Area poster/media — SEKARANG DI ATAS, tepat di bawah status.
-        #    Banner opsional (assets/challange.png) didahulukan, disusul gambar
-        #    hasil FileUpload. Tidak ada MediaGallery lagi di bawah kartu.
+        # 2. Area poster — SATU banner horizontal lebar di atas, langsung di
+        #    bawah status. Gambar upload sudah digabung ke banner ini oleh
+        #    build_challenge_poster(), jadi tidak ada ilustrasi lepas di tengah.
         ekstensi_gambar = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
-        poster_items: list[discord.MediaGalleryItem] = []
         if with_banner:
-            poster_items.append(
-                discord.MediaGalleryItem("attachment://challange.png", description="POSTER")
-            )
-        for i, url in enumerate(attachments):
-            if str(url).lower().endswith(ekstensi_gambar):
-                poster_items.append(
-                    discord.MediaGalleryItem(url, description=f"POSTER {i + 1}")
+            container.add_item(
+                discord.ui.MediaGallery(
+                    discord.MediaGalleryItem(
+                        "attachment://challange.png", description="POSTER"
+                    )
                 )
-        if poster_items:
-            container.add_item(discord.ui.MediaGallery(*poster_items[:10]))
+            )
 
         container.add_item(
             discord.ui.Separator(visible=False, spacing=discord.SeparatorSpacing.small)
@@ -2038,29 +2112,39 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
         # nomor diambil setelah defer: butuh satu query DB sebelum kirim kartu
         await interaction.response.defer(ephemeral=True)
 
-        # Banner opsional (assets/challange.png) sama seperti About: cukup
-        # ditaruh di folder assets/, tanpa perlu diunggah lewat modal.
-        banner = build_challenge_banner()
-        files: list[discord.File] = [banner] if banner is not None else []
-
-        # Unduh berkas hasil FileUpload modal. Yang gagal diunduh dibuang dari
-        # kartu supaya referensi attachment:// tidak mengarah ke file kosong.
+        # Unduh dulu berkas hasil FileUpload modal. Gambar pertama dipakai sebagai
+        # isi poster banner; berkas lain tetap dikirim sebagai lampiran arsip.
+        # Yang gagal diunduh dibuang supaya attachment:// tidak merujuk ke file kosong.
         attachments: list[discord.Attachment] = []
+        uploaded_files: list[discord.File] = []
         for lampiran in self.lampiran.values:
             try:
-                files.append(await lampiran.to_file())
+                uploaded_files.append(await lampiran.to_file())
                 attachments.append(lampiran)
             except (discord.HTTPException, discord.Forbidden, OSError) as e:
                 log.warning(
                     "Gagal mengunduh lampiran challenge %s: %s", lampiran.filename, e
                 )
 
+        ekstensi_gambar = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
+        first_image = next(
+            (
+                berkas for berkas in uploaded_files
+                if str(berkas.filename).lower().endswith(ekstensi_gambar)
+            ),
+            None,
+        )
+        poster = build_challenge_poster(first_image)
+        files: list[discord.File] = (
+            ([poster] if poster is not None else []) + uploaded_files
+        )
+
         nomor = next_challenge_number(guild.id)
         code = challenge_code(nomor)
         view = ChallengeLayout(
             nomor, code, challenge_text, reward_text,
             [f"attachment://{a.filename}" for a in attachments],
-            with_banner=banner is not None,
+            with_banner=poster is not None,
             deadline=deadline,
         )
         try:
