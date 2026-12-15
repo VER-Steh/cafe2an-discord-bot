@@ -1878,7 +1878,13 @@ def build_challenge_banner():
 
 
 class ChallengeLayout(discord.ui.LayoutView):
-    """Kartu challange Components V2 — format mengikuti kartu 'Mengenal CAFE2_AN'."""
+    """Kartu challange Components V2 — urutan mengikuti Preview final.
+
+    Urutan: Judul → status (-#) → media/poster → LOMBA → HADIAH → DEADLINE.
+    Catatan platform: Discord Components V2 tidak menyediakan layout 2 kolom
+    teks bebas, jadi LOMBA/HADIAH tetap berurutan vertikal (bukan dummy
+    garis horizontal panjang yang menyesatkan).
+    """
 
     def __init__(self, number: int, code: str, challenge_text: str,
                  reward_text: str, attachments: list[str] | None = None,
@@ -1893,35 +1899,56 @@ class ChallengeLayout(discord.ui.LayoutView):
         elif isinstance(attachments, str):
             attachments = [attachments] if attachments else []
 
-        container = discord.ui.Container(accent_colour=discord.Colour(CHALLENGE_EMBED_COLOR))
-        # Sama seperti AboutLayout: banner opsional duduk paling atas.
-        if with_banner:
-            container.add_item(
-                discord.ui.MediaGallery(
-                    discord.MediaGalleryItem("attachment://challange.png")
-                )
-            )
+        container = discord.ui.Container(
+            accent_colour=discord.Colour(CHALLENGE_EMBED_COLOR)
+        )
+
+        # 1. Judul + subline dipisah jadi dua TextDisplay supaya `-#` benar-benar
+        #    berada di awal bloknya sendiri (gaya subheader kecil Discord).
         container.add_item(
             discord.ui.TextDisplay(
-                f"**✦ CHALLANGES CAFE2_AN · {number:02d}/{CHALLENGE_TOTAL}**\n"
-                f"-# OPEN • {number:02d}/{CHALLENGE_TOTAL}"
+                f"**✦ CHALLANGES CAFE2_AN · {number:02d}/{CHALLENGE_TOTAL}**"
             )
         )
+        container.add_item(
+            discord.ui.TextDisplay(f"-# OPEN • {number:02d}/{CHALLENGE_TOTAL}")
+        )
+
+        # 2. Area poster/media — SEKARANG DI ATAS, tepat di bawah status.
+        #    Banner opsional (assets/challange.png) didahulukan, disusul gambar
+        #    hasil FileUpload. Tidak ada MediaGallery lagi di bawah kartu.
+        ekstensi_gambar = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
+        poster_items: list[discord.MediaGalleryItem] = []
+        if with_banner:
+            poster_items.append(
+                discord.MediaGalleryItem("attachment://challange.png", description="POSTER")
+            )
+        for i, url in enumerate(attachments):
+            if str(url).lower().endswith(ekstensi_gambar):
+                poster_items.append(
+                    discord.MediaGalleryItem(url, description=f"POSTER {i + 1}")
+                )
+        if poster_items:
+            container.add_item(discord.ui.MediaGallery(*poster_items[:10]))
+
         container.add_item(
             discord.ui.Separator(visible=False, spacing=discord.SeparatorSpacing.small)
         )
-        # Isi challenge & hadiah ditulis apa adanya supaya format bebas dan
-        # mention @user / #channel (termasuk voice) tetap dirender.
+
+        # 3. Isi challenge & hadiah ditulis apa adanya supaya format bebas dan
+        #    mention @user / #channel (termasuk voice) tetap dirender.
         container.add_item(
             discord.ui.TextDisplay(f"**LOMBA**\n{challenge_text}")
         )
-        # Pembatas horizontal (gaya putus-putus + diamond kecil) — adaptasi Discord.
+        # Pemisah antarblok memakai padding tak terlihat, bukan garis horizontal
+        # panjang `┄┄┄ ⋄ ┄┄┄` yang sebelumnya salah posisi.
         container.add_item(
-            discord.ui.TextDisplay("-# ┄┄┄┄┄┄┄┄┄┄┄┄  ⋄  ┄┄┄┄┄┄┄┄┄┄┄┄")
+            discord.ui.Separator(visible=False, spacing=discord.SeparatorSpacing.small)
         )
         container.add_item(
             discord.ui.TextDisplay(f"**HADIAH**\n{reward_text}")
         )
+
         container.add_item(
             discord.ui.Separator(visible=False, spacing=discord.SeparatorSpacing.small)
         )
@@ -1929,23 +1956,13 @@ class ChallengeLayout(discord.ui.LayoutView):
             discord.ui.TextDisplay(f"**DEADLINE**\n{deadline or '-'}")
         )
 
-        # Gambar masuk MediaGallery; file lain memakai komponen File.
-        # Keduanya menunjuk attachment://<nama> yang dikirim bareng kartu.
-        ekstensi_gambar = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
-        gambar = [
-            discord.MediaGalleryItem(url, description=f"Lampiran {i + 1}")
-            for i, url in enumerate(attachments)
-            if str(url).lower().endswith(ekstensi_gambar)
-        ]
-        if gambar:
-            container.add_item(
-                discord.ui.Separator(visible=False, spacing=discord.SeparatorSpacing.small)
-            )
-            container.add_item(discord.ui.MediaGallery(*gambar[:10]))
+        # 4. File non-gambar tetap dilampirkan, tapi setelah DEADLINE — bukan
+        #    sebagai "poster" dan bukan sebagai footer.
         for url in attachments:
             if not str(url).lower().endswith(ekstensi_gambar):
                 container.add_item(discord.ui.File(url))
 
+        # Tidak ada footer: kartu berakhir rapi setelah DEADLINE / file.
         self.add_item(container)
 
 
