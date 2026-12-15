@@ -160,6 +160,7 @@ NEWCOMER_ROLE_NAME = _env("NEWCOMER_ROLE_NAME", "○ Newcomer")
 MEMBER_ROLE_NAME = _env("MEMBER_ROLE_NAME", "● Member")
 
 EMBED_COLOR = 0xC3B3A4  # Warna semua embed/kartu CAFE2_AN
+CHALLENGE_EMBED_COLOR = 0xECDCC8  # Aksen kartu challange (cream lebih terang, lebih menonjol)
 FOOTER_TEXT = "CAFE2_AN • Connect, Share, Build, Grow"
 # Log channel. "rolling" = satu pesan yang terus di-edit; "lines" = satu baris per
 # event (gaya D46). Ganti LOG_STYLE untuk membandingkan kedua tampilan.
@@ -252,6 +253,7 @@ def init_db() -> None:
                 attachment_url TEXT NOT NULL DEFAULT '',
                 winners        TEXT NOT NULL DEFAULT '',
                 timestamp      TEXT NOT NULL,
+                deadline       TEXT NOT NULL DEFAULT '',
                 PRIMARY KEY (guild_id, number)
             )
             """
@@ -295,6 +297,11 @@ def init_db() -> None:
             )
             """
         )
+        # Migrasi ringan: tambah kolom deadline untuk challenge lama.
+        try:
+            conn.execute("ALTER TABLE challenges ADD COLUMN deadline TEXT NOT NULL DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass
         conn.commit()
 
 
@@ -428,7 +435,7 @@ def challenge_code(number: int) -> str:
 
 def save_challenge(guild_id: int, number: int, code: str, challenge_text: str,
                    reward_text: str, channel_id: int, message_id: int,
-                   created_by: int, attachment_url: str = "") -> bool:
+                   created_by: int, attachment_url: str = "", deadline: str = "") -> bool:
     """F31 — simpan challenge yang sudah berhasil dikirim."""
     try:
         with closing(sqlite3.connect(DB_PATH)) as conn:
@@ -437,13 +444,13 @@ def save_challenge(guild_id: int, number: int, code: str, challenge_text: str,
                 INSERT INTO challenges (
                     guild_id, number, code, challenge_text, reward_text,
                     channel_id, message_id, created_by, attachment_url,
-                    winners, timestamp
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)
+                    winners, timestamp, deadline
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?)
                 """,
                 (
                     guild_id, number, code, challenge_text, reward_text,
                     channel_id, message_id, created_by, attachment_url,
-                    datetime.now(timezone.utc).isoformat(),
+                    datetime.now(timezone.utc).isoformat(), deadline,
                 ),
             )
             conn.commit()
@@ -465,6 +472,7 @@ def get_challenges(guild_id: int) -> list[dict]:
     kolom = (
         "number", "code", "challenge_text", "reward_text", "channel_id",
         "message_id", "created_by", "attachment_url", "winners", "timestamp",
+        "deadline",
     )
     try:
         with closing(sqlite3.connect(DB_PATH)) as conn:
@@ -1867,7 +1875,7 @@ class ChallengeLayout(discord.ui.LayoutView):
 
     def __init__(self, number: int, code: str, challenge_text: str,
                  reward_text: str, attachments: list[str] | None = None,
-                 with_banner: bool = False):
+                 with_banner: bool = False, deadline: str = ""):
         super().__init__(timeout=None)
         # Kode tetap disimpan sebagai arsip & dipakai pengumuman pemenang,
         # tapi sengaja TIDAK ditampilkan di kartu (permintaan pemilik).
@@ -1878,7 +1886,7 @@ class ChallengeLayout(discord.ui.LayoutView):
         elif isinstance(attachments, str):
             attachments = [attachments] if attachments else []
 
-        container = discord.ui.Container(accent_colour=discord.Colour(EMBED_COLOR))
+        container = discord.ui.Container(accent_colour=discord.Colour(CHALLENGE_EMBED_COLOR))
         # Sama seperti AboutLayout: banner opsional duduk paling atas.
         if with_banner:
             container.add_item(
@@ -1886,33 +1894,32 @@ class ChallengeLayout(discord.ui.LayoutView):
                     discord.MediaGalleryItem("attachment://challange.png")
                 )
             )
-        # Judul tidak pakai garis pemisah; jaraknya cukup baris kosong.
         container.add_item(
             discord.ui.TextDisplay(
-                f"## ✦ TANTANGAN CAFE2_AN · {number:02d}/{CHALLENGE_TOTAL}\n\n"
+                f"**✦ CHALLANGES CAFE2_AN · {number:02d}/{CHALLENGE_TOTAL}**\n"
+                f"-# OPEN • {number:02d}/{CHALLENGE_TOTAL}"
             )
         )
-        # Discord tidak punya "font size" selain heading (#/##/###), dan heading
-        # menambah margin besar. Jadi label dibikin menonjol pakai bold + garis
-        # bawah + huruf kapital: lebih gede secara visual tanpa gap ekstra.
+        container.add_item(
+            discord.ui.Separator(visible=False, spacing=discord.SeparatorSpacing.small)
+        )
         # Isi challenge & hadiah ditulis apa adanya supaya format bebas dan
         # mention @user / #channel (termasuk voice) tetap dirender.
         container.add_item(
-            discord.ui.TextDisplay(f"**__🧩 TANTANGAN__**\n{challenge_text}")
+            discord.ui.TextDisplay(f"**LOMBA**\n{challenge_text}")
         )
-        # Garis ini bagian dari grup A (Tantangan).
+        # Pembatas horizontal (gaya putus-putus + diamond kecil) — adaptasi Discord.
         container.add_item(
-            discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small)
+            discord.ui.TextDisplay("-# ┄┄┄┄┄┄┄┄┄┄┄┄  ⋄  ┄┄┄┄┄┄┄┄┄┄┄┄")
         )
-        # Jarak ekstra antar grup A dan B. Separator tak terlihat dipakai supaya
-        # garis pembatas grup A tetap melekat pada isinya, tapi grup B tidak
-        # dempet. `large` ternyata terlalu lega, jadi turun ke `small`
-        # (enum discord.py 2.7 hanya menyediakan small/large).
+        container.add_item(
+            discord.ui.TextDisplay(f"**HADIAH**\n{reward_text}")
+        )
         container.add_item(
             discord.ui.Separator(visible=False, spacing=discord.SeparatorSpacing.small)
         )
         container.add_item(
-            discord.ui.TextDisplay(f"**__💎 HADIAH__**\n{reward_text}")
+            discord.ui.TextDisplay(f"**DEADLINE**\n{deadline or '-'}")
         )
 
         # Gambar masuk MediaGallery; file lain memakai komponen File.
@@ -1961,6 +1968,12 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
             max_length=1000,
             required=True,
         )
+        self.deadline = kotak(
+            placeholder="Contoh: 20 Des 2026, 23:59 WIB",
+            style=discord.TextStyle.short,
+            max_length=120,
+            required=True,
+        )
         # discord.py 2.7 menyediakan FileUpload (tipe 19). Discord mewajibkannya
         # dibungkus Label, sama seperti Select gender di F30 (D33).
         self.lampiran = discord.ui.FileUpload(
@@ -1968,6 +1981,7 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
         )
         self.add_item(discord.ui.Label(text="Challangenya", component=self.challangenya))
         self.add_item(discord.ui.Label(text="Hadiahnya", component=self.hadiahnya))
+        self.add_item(discord.ui.Label(text="Deadline", component=self.deadline))
         self.add_item(discord.ui.Label(
             text="Lampiran (opsional)",
             description="Bisa gambar atau file lain, maksimal 10 berkas.",
@@ -1994,9 +2008,10 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
 
         challenge_text = str(self.challangenya.value).strip()
         reward_text = str(self.hadiahnya.value).strip()
-        if not challenge_text or not reward_text:
+        deadline = str(self.deadline.value).strip()
+        if not challenge_text or not reward_text or not deadline:
             await interaction.response.send_message(
-                "Field **challangenya** dan **hadiahnya** wajib diisi.", ephemeral=True
+                "Field **Challangenya**, **Hadiahnya**, dan **Deadline** wajib diisi.", ephemeral=True
             )
             return
 
@@ -2026,6 +2041,7 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
             nomor, code, challenge_text, reward_text,
             [f"attachment://{a.filename}" for a in attachments],
             with_banner=banner is not None,
+            deadline=deadline,
         )
         try:
             posted = await channel.send(
@@ -2048,6 +2064,7 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
             guild.id, nomor, code, challenge_text, reward_text,
             channel.id, posted.id, interaction.user.id,
             ", ".join(a.url for a in attachments),
+            deadline=deadline,
         )
         pesan = f"Challenge **{code}** ({nomor}/{CHALLENGE_TOTAL}) terkirim ke {channel.mention}."
         if not tersimpan:
