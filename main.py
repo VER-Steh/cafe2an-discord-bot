@@ -213,7 +213,10 @@ GUILD_ID = int(GUILD_ID_RAW.strip())
 GUILD_OBJECT = discord.Object(id=GUILD_ID)
 
 BOT_VERSION = "v1.4.1"
-RESTART_NOTIFY_USER_ID_RAW = os.getenv("RESTART_NOTIFY_USER_ID", "").strip()
+# Default ID pemilik project; bisa ditimpa lewat RESTART_NOTIFY_USER_ID di .env.
+RESTART_NOTIFY_USER_ID_RAW = os.getenv(
+    "RESTART_NOTIFY_USER_ID", "1375751076829204530"
+).strip()
 RESTART_NOTIFY_USER_ID = int(RESTART_NOTIFY_USER_ID_RAW) if RESTART_NOTIFY_USER_ID_RAW.isdigit() else None
 
 
