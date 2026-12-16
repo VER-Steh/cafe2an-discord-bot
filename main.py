@@ -4,6 +4,7 @@ Private, single-server, hybrid Discord bot.
 """
 
 import asyncio
+import io
 import json
 import logging
 import os
@@ -129,8 +130,16 @@ REGION_LAST_SHOWN: dict[tuple[int, int, str], int] = {}
 # F31 — challenge admin. Angka ini HANYA untuk tampilan "1/50", bukan batas
 # keras: challenge ke-51 dan seterusnya tetap boleh dibuat.
 CHALLENGE_TOTAL = 50
+CHALLENGE_CARD_IMAGE = os.getenv("CHALLENGE_CARD_IMAGE", "1").strip().lower() not in {"0", "false", "no", "off"}
+POSTERS_DIR = BASE_DIR / "data" / "posters"
 
-# F12–F27 — member management, moderasi, auto moderation, logging
+try:
+    from card_renderer import CardData, render_card_png as _render_card_png
+except Exception:  # pragma: no cover - fallback jika modul/font belum siap
+    CardData = None
+    _render_card_png = None
+
+# F12-F27 - member management, moderasi, auto moderation, logging
 LOG_DB_PREFIX = "log_channel:"
 SPAM_LIMIT = 5           # 5 pesan ...
 SPAM_WINDOW = 5.0        # ... dalam 5 detik (dipakai anti-spam & anti-flood)
@@ -305,6 +314,11 @@ def init_db() -> None:
             conn.execute("ALTER TABLE challenges ADD COLUMN deadline TEXT NOT NULL DEFAULT ''")
         except sqlite3.OperationalError:
             pass
+        # Migrasi ringan: path poster lokal untuk render kartu PNG.
+        try:
+            conn.execute("ALTER TABLE challenges ADD COLUMN poster_path TEXT NOT NULL DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass
         conn.commit()
 
 
@@ -438,8 +452,9 @@ def challenge_code(number: int) -> str:
 
 def save_challenge(guild_id: int, number: int, code: str, challenge_text: str,
                    reward_text: str, channel_id: int, message_id: int,
-                   created_by: int, attachment_url: str = "", deadline: str = "") -> bool:
-    """F31 — simpan challenge yang sudah berhasil dikirim."""
+                   created_by: int, attachment_url: str = "", deadline: str = "",
+                   poster_path: str = "") -> bool:
+    """F31 - simpan challenge yang sudah berhasil dikirim."""
     try:
         with closing(sqlite3.connect(DB_PATH)) as conn:
             conn.execute(
@@ -447,13 +462,13 @@ def save_challenge(guild_id: int, number: int, code: str, challenge_text: str,
                 INSERT INTO challenges (
                     guild_id, number, code, challenge_text, reward_text,
                     channel_id, message_id, created_by, attachment_url,
-                    winners, timestamp, deadline
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?)
+                    winners, timestamp, deadline, poster_path
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)
                 """,
                 (
                     guild_id, number, code, challenge_text, reward_text,
                     channel_id, message_id, created_by, attachment_url,
-                    datetime.now(timezone.utc).isoformat(), deadline,
+                    datetime.now(timezone.utc).isoformat(), deadline, poster_path,
                 ),
             )
             conn.commit()
@@ -1869,7 +1884,7 @@ def _potong_field(teks: str | None, batas: int = 1024) -> str:
 
 def build_challenge_embed(number: int, challenge_text: str, reward_text: str,
                           deadline: str = "", poster_name: str = "") -> discord.Embed:
-    """Kartu challange: judul, status, LOMBA ⋮◇⋮ HADIAH, DEADLINE, poster bawah."""
+    """Kartu challange legacy (fallback): judul, status, LOMBA/HADIAH/DEADLINE, poster."""
     embed = discord.Embed(
         title=f"✦ CHALLANGES CAFE2_AN · {number:02d}/{CHALLENGE_TOTAL}",
         description=f"-# OPEN • {number:02d}/{CHALLENGE_TOTAL}",
@@ -1886,6 +1901,16 @@ def build_challenge_embed(number: int, challenge_text: str, reward_text: str,
         embed.set_image(url=f"attachment://{poster_name}")
     return embed
 
+
+def build_challenge_image_embed(number: int, image_name: str) -> discord.Embed:
+    """Kartu challange mode gambar: judul/status sama, konten dari PNG attachment."""
+    embed = discord.Embed(
+        title=f"✦ CHALLANGES CAFE2_AN · {number:02d}/{CHALLENGE_TOTAL}",
+        description=f"-# OPEN • {number:02d}/{CHALLENGE_TOTAL}",
+        color=CHALLENGE_EMBED_COLOR,
+    )
+    embed.set_image(url=f"attachment://{image_name}")
+    return embed
 
 class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
     """F31 — pop-up isi challenge; lampiran jadi FileUpload di dalam modal."""
@@ -1930,116 +1955,116 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
         ))
 
     async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        challenge_text = self.challangenya.value.strip()
+        reward_text = self.hadiahnya.value.strip()
+        deadline = (self.deadline.value or "").strip()
         guild = interaction.guild
         channel = interaction.channel
         if guild is None or not isinstance(channel, discord.TextChannel):
-            await interaction.response.send_message(
-                "Jalankan `/challange` di channel teks, ya.", ephemeral=True
+            await interaction.followup.send(
+                "Challenge hanya bisa dibuat di dalam channel server.", ephemeral=True
             )
             return
-
-        perms = channel.permissions_for(guild.me)
-        if not (perms.view_channel and perms.send_messages):
-            await interaction.response.send_message(
-                f"Bot belum bisa mengirim pesan di {channel.mention}. "
-                "Beri izin View Channel dan Send Messages, lalu coba lagi.",
-                ephemeral=True,
-            )
-            return
-
-        challenge_text = str(self.challangenya.value).strip()
-        reward_text = str(self.hadiahnya.value).strip()
-        deadline = str(self.deadline.value).strip()
-        if not challenge_text or not reward_text or not deadline:
-            await interaction.response.send_message(
-                "Field **Challangenya**, **Hadiahnya**, dan **Deadline** wajib diisi.", ephemeral=True
-            )
-            return
-
-        # nomor diambil setelah defer: butuh satu query DB sebelum kirim kartu
-        await interaction.response.defer(ephemeral=True)
-
-        attachments: list[discord.Attachment] = []
-        files: list[discord.File] = []
-        poster_name = ""
-        for lampiran in self.lampiran.values:
-            try:
-                ext = Path(lampiran.filename).suffix.lower()
-                if not poster_name and ext in EKSTENSI_GAMBAR_EMBED:
-                    # Nama aman tanpa spasi supaya attachment:// valid.
-                    poster_name = f"poster{ext}"
-                    files.append(await lampiran.to_file(filename=poster_name))
-                else:
-                    files.append(await lampiran.to_file())
-                attachments.append(lampiran)
-            except (discord.HTTPException, discord.Forbidden, OSError) as e:
-                log.warning(
-                    "Gagal mengunduh lampiran challenge %s: %s", lampiran.filename, e
-                )
 
         nomor = next_challenge_number(guild.id)
         code = challenge_code(nomor)
-        embed = build_challenge_embed(
-            nomor, challenge_text, reward_text, deadline, poster_name
-        )
+
+        poster_bytes: bytes | None = None
+        poster_ext = ".png"
+        lampiran = list(self.lampiran.values)
+        files: list[discord.File] = []
+        for item in lampiran:
+            try:
+                file = await item.to_file()
+            except Exception:
+                log.warning("Gagal membaca lampiran challenge %s", code, exc_info=True)
+                continue
+            ext = Path(file.filename or "").suffix.lower()
+            if poster_bytes is None and ext in EKSTENSI_GAMBAR_EMBED:
+                try:
+                    file.fp.seek(0)
+                    poster_bytes = file.fp.read()
+                    file.fp.seek(0)
+                except Exception:
+                    poster_bytes = None
+                poster_ext = ext or ".png"
+                file.filename = f"poster{poster_ext}"
+                poster_name_legacy = file.filename
+            files.append(file)
+
+        attachment_url = ", ".join(item.url for item in lampiran)
+        poster_path = ""
+
+        use_image = CHALLENGE_CARD_IMAGE and _render_card_png is not None and CardData is not None
+        render_failed = False
+        card_png: bytes | None = None
+        card_name = f"challenge-{nomor}.png"
+
+        if use_image:
+            try:
+                card_data = CardData(
+                    lomba=challenge_text,
+                    hadiah=reward_text,
+                    deadline=deadline,
+                    poster=poster_bytes,
+                )
+                card_png = await asyncio.to_thread(_render_card_png, card_data)
+            except Exception:
+                render_failed = True
+                log.error("Gagal render kartu challenge %s", code, exc_info=True)
+
+            if poster_bytes and not render_failed:
+                try:
+                    POSTERS_DIR.mkdir(parents=True, exist_ok=True)
+                    safe_ext = poster_ext if poster_ext in EKSTENSI_GAMBAR_EMBED else ".png"
+                    poster_path = str((POSTERS_DIR / f"{nomor}{safe_ext}").resolve())
+                    Path(poster_path).write_bytes(poster_bytes)
+                except Exception:
+                    poster_path = ""
+                    log.warning("Gagal menyimpan poster lokal challenge %s", code, exc_info=True)
+
+        if use_image and card_png and not render_failed:
+            embed = build_challenge_image_embed(nomor, card_name)
+            send_files = [discord.File(io.BytesIO(card_png), filename=card_name)]
+            # Pertahankan lampiran non-gambar asli (jika ada) agar tidak hilang.
+            for f in files:
+                ext = Path(f.filename or "").suffix.lower()
+                if ext not in EKSTENSI_GAMBAR_EMBED:
+                    send_files.append(f)
+        else:
+            # legacy fallback (or toggle off / render failed)
+            poster_name_legacy = next((f.filename for f in files if (Path(f.filename or '').suffix.lower() in EKSTENSI_GAMBAR_EMBED)), "")
+            embed = build_challenge_embed(nomor, challenge_text, reward_text, deadline, poster_name=poster_name_legacy)
+            send_files = files
+
         try:
-            posted = await channel.send(
-                embed=embed,
-                files=files,
-                allowed_mentions=discord.AllowedMentions(
-                    users=True, roles=True, everyone=False
-                ),
-            )
+            posted = await channel.send(embed=embed, files=send_files)
         except (discord.Forbidden, discord.HTTPException) as e:
-            log.warning("Gagal mengirim kartu challenge %s: %s", code, e)
+            log.error("Gagal mengirim challenge %s: %s", code, e)
             await interaction.followup.send(
-                f"Gagal mengirim challenge ke {channel.mention}. "
-                "Periksa izin bot di channel itu.",
+                "Challenge gagal dikirim. Cek izin bot (View/Send/Attach Files) di channel ini.",
                 ephemeral=True,
             )
             return
 
-        tersimpan = save_challenge(
-            guild.id, nomor, code, challenge_text, reward_text,
-            channel.id, posted.id, interaction.user.id,
-            ", ".join(a.url for a in attachments),
+        save_challenge(
+            guild_id=guild.id,
+            number=nomor,
+            code=code,
+            challenge_text=challenge_text,
+            reward_text=reward_text,
+            channel_id=channel.id,
+            message_id=posted.id,
+            created_by=interaction.user.id,
+            attachment_url=attachment_url,
             deadline=deadline,
+            poster_path=poster_path,
         )
-        pesan = f"Challenge **{code}** ({nomor}/{CHALLENGE_TOTAL}) terkirim ke {channel.mention}."
-        if not tersimpan:
-            pesan += "\nPeringatan: kartu terkirim, tapi arsip DB gagal ditulis. Cek log bot."
-        await interaction.followup.send(pesan, ephemeral=True)
-
-
-class ChallengePickSelect(discord.ui.Select):
-    """F31 — dropdown challenge; dibatasi 25 terbaru (batas option Discord)."""
-
-    def __init__(self, challenges: list[dict]):
-        options = []
-        for item in challenges[:25]:
-            potongan = " ".join(item["challenge_text"].split())[:60] or "-"
-            options.append(
-                discord.SelectOption(
-                    label=f"{item['code']} — {potongan}",
-                    value=str(item["number"]),
-                )
-            )
-        super().__init__(
-            placeholder="Pilih challenge",
-            options=options,
-            min_values=1,
-            max_values=1,
+        await interaction.followup.send(
+            f"Challenge **{code}** berhasil dikirim.",
+            ephemeral=True,
         )
-        self.daftar_challenge = challenges
-
-    async def callback(self, interaction: discord.Interaction):
-        nomor = int(self.values[0])
-        self.view.selected = next(
-            (item for item in self.daftar_challenge if item["number"] == nomor),
-            None,
-        )
-        await interaction.response.defer()
-
 
 class ChallengeWinnerSelect(discord.ui.UserSelect):
     """F31 — pilih pemenang, boleh lebih dari satu (maksimal 25)."""
