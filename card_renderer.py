@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-"""Renderer kartu challenge (TUGAS 4A).
+"""Renderer kartu challenge (TUGAS 5B).
 
-Kanvas RGBA transparan, 400 satuan logis, final PNG 800 px. Tidak ada
-konversi ke RGB: alpha poster dipertahankan.
+Kanvas RGBA transparan. Profil ``embed`` memakai 400 satuan logis dan
+png 400*OUTPUT_SCALE px; profil ``attachment`` disiapkan untuk 5C.
+Font, tinggi baris, dan jarak label menyesuaikan isi lewat lima langkah.
+Tidak ada konversi ke RGB: alpha poster dipertahankan.
 """
 
 import os
@@ -15,14 +17,10 @@ from typing import Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
 
+from card_text import normalize_card_text
+
 BASE_DIR = Path(__file__).resolve().parent
 ASSETS_FONTS = BASE_DIR / "assets" / "fonts"
-
-W = 400
-RENDER_SCALE = 4
-OUTPUT_SCALE = 2
-MAX_H = 300
-MAX_IMAGE_PIXELS = 25_000_000
 
 
 def _env_bg() -> Optional[str]:
@@ -34,37 +32,65 @@ def _env_bg() -> Optional[str]:
     return None
 
 
-CARD_STYLE = {
+def _env_scale() -> int:
+    raw = (os.getenv("CHALLENGE_CARD_SCALE") or "").strip()
+    return int(raw) if raw in {"2", "3", "4"} else 3
+
+
+OUTPUT_SCALE = _env_scale()
+RENDER_SCALE = 2 * OUTPUT_SCALE
+MAX_IMAGE_PIXELS = 25_000_000
+
+CARD_PROFILES = {
+    "embed": {"W": 400, "MAX_H": 300},
+    "attachment": {"W": 520, "MAX_H": 400},
+}
+W = CARD_PROFILES["embed"]["W"]
+MAX_H = CARD_PROFILES["embed"]["MAX_H"]
+
+FONT_STEPS = {
+    "A": {"isi": 16, "label": 12, "tinggi baris": 22, "label→teks": 24, "jarak huruf label": 1.3},
+    "B": {"isi": 15, "label": 11.5, "tinggi baris": 21, "label→teks": 23, "jarak huruf label": 1.3},
+    "C": {"isi": 14, "label": 11, "tinggi baris": 20, "label→teks": 22, "jarak huruf label": 1.2},
+    "D": {"isi": 13, "label": 10, "tinggi baris": 18, "label→teks": 20, "jarak huruf label": 1.2},
+    "E": {"isi": 12, "label": 9.5, "tinggi baris": 17, "label→teks": 19, "jarak huruf label": 1.2},
+}
+
+
+def geometry_for_width(width: int) -> Dict[str, int]:
+    center_x = round(0.48 * width)
+    left_x = 4
+    right_x = center_x + 44
+    return {
+        "W": width,
+        "LEFT_X": left_x,
+        "LEFT_W": center_x - left_x - 20,
+        "CENTER_X": center_x,
+        "RIGHT_X": right_x,
+        "RIGHT_W": width - 4 - right_x,
+        "DEADLINE_X": 4,
+        "DEADLINE_W": width - 8,
+        "POSTER_MIN": 72,
+        "POSTER_MAX": round(0.425 * width),
+    }
+
+
+BASE_STYLE = {
     "bg": _env_bg(),
-    "LABEL": "#F2E8D8",
-    "TEXT": "#D0D1D4",
-    "DASH": "#6B6D74",
-    "DIAMOND_LINE": "#B8B2A7",
+    "LABEL": "#F7EEDF",
+    "TEXT": "#EDEEF0",
+    "DASH": "#8E9097",
+    "DIAMOND_LINE": "#D8D2C6",
     "DIAMOND_DOT": "#E8A36B",
     "POSTER_BORDER": "#4A4C52",
     "PLACEHOLDER_GRADIENT": ("#756C62", "#4B423B", "#66584B"),
     "PLACEHOLDER_TEXT": "#A39B90",
-    "POSTER_W": 400,
-    "POSTER_MIN_H": 96,
-    "POSTER_MAX_H": 160,
     "POSTER_RADIUS": 8,
     "POSTER_BORDER_W": 1,
     "GAP_POSTER": 20,
-    "LABEL_TO_TEXT": 20,
-    "LINE_H": 18,
-    "COL_LEFT_X": 4,
-    "COL_LEFT_W": 168,
-    "CENTER_X": 192,
-    "COL_RIGHT_X": 236,
-    "COL_RIGHT_W": 160,
     "H_KOLOM_MIN": 56,
     "GAP_BLOK": 18,
-    "DEADLINE_X": 4,
-    "DEADLINE_W": 392,
     "BOTTOM_PAD": 4,
-    "LABEL_SIZE": 10,
-    "LABEL_SPACING": 1.2,
-    "TEXT_SIZE": 13,
     "PLACEHOLDER_SIZE": 24,
     "PLACEHOLDER_SPACING": 5,
     "DIAMOND_HALF": 11,
@@ -74,15 +100,33 @@ CARD_STYLE = {
     "DASH_LEN": 10,
     "DASH_GAP": 8,
     "DASH_MIN": 3,
-    "MAX_BARIS": {"lomba": 4, "hadiah": 4, "deadline": 2},
-    "MAX_CHARS": {"lomba": 300, "hadiah": 300, "deadline": 160},
     "ALPHA_TRANSPARENT_RATIO": 0.005,
     "ALPHA_CONTENT": 8,
 }
 
+
+def style_for_profile(profile: str = "embed") -> Dict[str, object]:
+    prof = CARD_PROFILES.get(profile) or CARD_PROFILES["embed"]
+    style = dict(BASE_STYLE)
+    style.update(geometry_for_width(prof["W"]))
+    style["MAX_H"] = prof["MAX_H"]
+    style.update(
+        {
+            "LABEL_SIZE": FONT_STEPS["A"]["label"],
+            "TEXT_SIZE": FONT_STEPS["A"]["isi"],
+            "LABEL_SPACING": FONT_STEPS["A"]["jarak huruf label"],
+            "LINE_H": FONT_STEPS["A"]["tinggi baris"],
+            "LABEL_TO_TEXT": FONT_STEPS["A"]["label→teks"],
+        }
+    )
+    return style
+
+
+CARD_STYLE = style_for_profile("embed")
+
 FONT_INFO: Dict[str, Dict[str, object]] = {
-    "label": {"path": "", "style": "", "variabel": False},
-    "body": {"path": "", "style": "", "variabel": False},
+    "label": {"path": "", "style": "", "variabel": False, "size": 0, "step": ""},
+    "body": {"path": "", "style": "", "variabel": False, "size": 0, "step": ""},
 }
 
 _WARNED = False
@@ -101,18 +145,26 @@ class CardLayout:
     height: int
     poster_h: Optional[int]
     poster_rect: Optional[Tuple[int, int, int, int]]
+    poster_draw_rect: Optional[Tuple[int, int, int, int]]
+    poster_mode: str
     y_kolom: int
     h_kolom: int
     cy: float
     center_x: int
     left_x: int
+    left_w: int
     right_x: int
+    right_w: int
     y_deadline: int
+    deadline_x: int
+    deadline_w: int
     lomba_lines: List[str]
     hadiah_lines: List[str]
     deadline_lines: List[str]
     poster_dipakai: bool
     non_poster: int
+    font_step: str
+    truncated: Dict[str, bool]
 
 
 @dataclass
@@ -121,6 +173,7 @@ class RenderResult:
     poster_dipakai: bool
     poster_transparan: bool
     layout: CardLayout
+    truncated: Dict[str, bool]
 
 
 def _warn(msg: str) -> None:
@@ -136,7 +189,7 @@ def _name(value) -> str:
     return str(value)
 
 
-def _load_one(candidates: List[Path], size: int, wanted_style: str):
+def _load_one(candidates: List[Path], size: float, wanted_style: str):
     for path in candidates:
         if not path.is_file():
             continue
@@ -150,7 +203,7 @@ def _load_one(candidates: List[Path], size: int, wanted_style: str):
             names = [_name(n) for n in (font.get_variation_names() or [])]
             if names:
                 variabel = True
-                target = "bold" if wanted_style == "Bold" else "regular"
+                target = "bold" if wanted_style == "Bold" else wanted_style.lower()
                 chosen = None
                 for n in names:
                     if n.strip().lower() == target:
@@ -166,7 +219,8 @@ def _load_one(candidates: List[Path], size: int, wanted_style: str):
                     for axis in axes:
                         axis_name = _name(axis.get("name", "")).lower()
                         if "weight" in axis_name or axis_name == "wght":
-                            vals.append(700 if wanted_style == "Bold" else 400)
+                            value = 700 if wanted_style == "Bold" else (500 if wanted_style == "Medium" else 400)
+                            vals.append(value)
                             weight_found = True
                         else:
                             default = axis.get("default")
@@ -183,7 +237,12 @@ def _load_one(candidates: List[Path], size: int, wanted_style: str):
                     pass
         except Exception:
             style = wanted_style
-        info = {"path": str(path), "style": style, "variabel": variabel}
+        info = {
+            "path": str(path),
+            "style": style,
+            "variabel": variabel,
+            "size": size,
+        }
         return font, info
 
     fallback = (
@@ -199,8 +258,8 @@ def _load_one(candidates: List[Path], size: int, wanted_style: str):
         )
     if fallback.is_file():
         _warn(
-            f"font statis tidak ditemukan; memakai {fallback}. "
-            "Taruh Montserrat-Bold.ttf dan OpenSans-Regular.ttf di assets/fonts/."
+            "font statis tidak ditemukan; memakai {}. "
+            "Taruh Montserrat-Bold.ttf dan OpenSans-Medium.ttf di assets/fonts/.".format(fallback)
         )
         try:
             style = ImageFont.truetype(str(fallback), size=size).getname()[1] or wanted_style
@@ -210,6 +269,7 @@ def _load_one(candidates: List[Path], size: int, wanted_style: str):
             "path": str(fallback),
             "style": style,
             "variabel": False,
+            "size": size,
         }
 
     _warn("font TrueType tidak ditemukan; memakai default PIL.")
@@ -217,29 +277,36 @@ def _load_one(candidates: List[Path], size: int, wanted_style: str):
         "path": "PIL default",
         "style": wanted_style,
         "variabel": False,
+        "size": size,
     }
 
 
-def load_fonts(scale: int = 1) -> dict:
-    """Muat font aktif. FONT_INFO diisi dengan path/style/status variabel."""
+def load_fonts(scale: float = 1, step: Optional[str] = None) -> dict:
+    """Muat font untuk satu langkah. FONT_INFO diisi path/style/ukuran."""
+    step_key = step if step in FONT_STEPS else "A"
+    sizes = FONT_STEPS[step_key]
+    label_size = sizes["label"] * scale
+    body_size = sizes["isi"] * scale
+
     label, label_info = _load_one(
         [
             ASSETS_FONTS / "Montserrat-Bold.ttf",
             ASSETS_FONTS / "Montserrat[wght].ttf",
         ],
-        CARD_STYLE["LABEL_SIZE"] * scale,
+        label_size,
         "Bold",
     )
     body, body_info = _load_one(
         [
+            ASSETS_FONTS / "OpenSans-Medium.ttf",
             ASSETS_FONTS / "OpenSans-Regular.ttf",
             ASSETS_FONTS / "OpenSans[wdth,wght].ttf",
         ],
-        CARD_STYLE["TEXT_SIZE"] * scale,
-        "Regular",
+        body_size,
+        "Medium",
     )
-    FONT_INFO["label"] = label_info
-    FONT_INFO["body"] = body_info
+    FONT_INFO["label"] = {**label_info, "step": step_key}
+    FONT_INFO["body"] = {**body_info, "step": step_key}
     return {"label": label, "body": body}
 
 
@@ -256,16 +323,12 @@ _EMOJI_RE = re.compile(
 )
 
 
-def _clean_text(text: str | None, max_chars: int) -> str:
-    s = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+def _clean_text(text: str | None) -> str:
+    s = normalize_card_text(text)
     s = _EMOJI_RE.sub("", s)
-    s = re.sub(r"\n{3,}", "\n\n", s)
-    s = s.strip()
-    if not s:
+    if not s.strip():
         return "-"
-    if len(s) > max_chars:
-        s = s[:max_chars].rstrip()
-    return s or "-"
+    return s
 
 
 def _text_width(font: ImageFont.FreeTypeFont, text: str) -> float:
@@ -276,7 +339,8 @@ def _text_width(font: ImageFont.FreeTypeFont, text: str) -> float:
         return float(bb[2] - bb[0])
 
 
-def _wrap_text(text: str, font: ImageFont.FreeTypeFont, max_width: int, max_lines: int) -> List[str]:
+def _wrap_text(text: str, font: ImageFont.FreeTypeFont, max_width: int) -> List[str]:
+    """Bungkus semua baris; pemotongan jumlah baris dilakukan pemanggil."""
     lines: List[str] = []
     for para in text.split("\n"):
         words = para.split()
@@ -311,89 +375,199 @@ def _wrap_text(text: str, font: ImageFont.FreeTypeFont, max_width: int, max_line
         lines.pop()
     if not lines:
         lines = ["-"]
-
-    if len(lines) > max_lines:
-        lines = lines[:max_lines]
-        last = lines[-1].rstrip()
-        ell = "\u2026"
-        while last and _text_width(font, last + ell) > max_width:
-            last = last[:-1].rstrip()
-        lines[-1] = (last + ell) if last else ell
     return lines
 
 
-def compute_layout(data: CardData, fonts: dict | None = None, *, poster_dipakai: bool = False) -> CardLayout:
-    if fonts is None:
-        fonts = load_fonts()
-    body_font = fonts["body"]
+def _truncate_lines(
+    lines: List[str], max_lines: int, font: ImageFont.FreeTypeFont, max_width: int
+) -> Tuple[List[str], bool]:
+    if len(lines) <= max_lines:
+        return list(lines), False
+    if max_lines < 1:
+        max_lines = 1
+    kept = list(lines[:max_lines])
+    ell = "\u2026"
+    last = kept[-1].rstrip()
+    while last and _text_width(font, last + ell) > max_width:
+        last = last[:-1].rstrip()
+    kept[-1] = (last + ell) if last else ell
+    return kept, True
 
-    lomba_lines = _wrap_text(
-        _clean_text(data.lomba, CARD_STYLE["MAX_CHARS"]["lomba"]),
-        body_font,
-        CARD_STYLE["COL_LEFT_W"],
-        CARD_STYLE["MAX_BARIS"]["lomba"],
-    )
-    hadiah_lines = _wrap_text(
-        _clean_text(data.hadiah, CARD_STYLE["MAX_CHARS"]["hadiah"]),
-        body_font,
-        CARD_STYLE["COL_RIGHT_W"],
-        CARD_STYLE["MAX_BARIS"]["hadiah"],
-    )
-    deadline_lines = _wrap_text(
-        _clean_text(data.deadline, CARD_STYLE["MAX_CHARS"]["deadline"]),
-        body_font,
-        CARD_STYLE["DEADLINE_W"],
-        CARD_STYLE["MAX_BARIS"]["deadline"],
-    )
 
-    max_col_lines = max(len(lomba_lines), len(hadiah_lines))
-    h_kolom = max(
-        CARD_STYLE["H_KOLOM_MIN"],
-        CARD_STYLE["LABEL_TO_TEXT"] + max_col_lines * CARD_STYLE["LINE_H"],
-    )
-    deadline_block = CARD_STYLE["LABEL_TO_TEXT"] + len(deadline_lines) * CARD_STYLE["LINE_H"]
-    non_poster = (
-        CARD_STYLE["GAP_POSTER"]
-        + h_kolom
-        + CARD_STYLE["GAP_BLOK"]
-        + deadline_block
-        + CARD_STYLE["BOTTOM_PAD"]
-    )
-
-    if poster_dipakai:
-        poster_h = min(
-            CARD_STYLE["POSTER_MAX_H"],
-            max(CARD_STYLE["POSTER_MIN_H"], MAX_H - non_poster),
-        )
-        height = poster_h + non_poster
-        y_kolom = poster_h + CARD_STYLE["GAP_POSTER"]
-        poster_rect = (0, 0, W, poster_h)
+def _poster_ideal_height(style: Dict[str, object], poster_size: Optional[Tuple[int, int]]) -> int:
+    width = int(style["W"])
+    minimum = int(style["POSTER_MIN"])
+    maximum = int(style["POSTER_MAX"])
+    if poster_size:
+        sw, sh = poster_size
+        aspect = max(1, sw) / max(1, sh)
     else:
-        poster_h = None
-        height = h_kolom + CARD_STYLE["GAP_BLOK"] + deadline_block + CARD_STYLE["BOTTOM_PAD"]
-        y_kolom = 0
-        poster_rect = None
+        aspect = width / maximum
+    ideal = round(width / aspect)
+    return max(minimum, min(maximum, ideal))
 
-    y_deadline = y_kolom + h_kolom + CARD_STYLE["GAP_BLOK"]
-    cy = y_kolom + h_kolom / 2
 
-    return CardLayout(
-        height=height,
-        poster_h=poster_h,
-        poster_rect=poster_rect,
-        y_kolom=y_kolom,
-        h_kolom=h_kolom,
-        cy=cy,
-        center_x=CARD_STYLE["CENTER_X"],
-        left_x=CARD_STYLE["COL_LEFT_X"],
-        right_x=CARD_STYLE["COL_RIGHT_X"],
-        y_deadline=y_deadline,
-        lomba_lines=lomba_lines,
-        hadiah_lines=hadiah_lines,
-        deadline_lines=deadline_lines,
-        poster_dipakai=poster_dipakai,
-        non_poster=non_poster,
-    )
+def _poster_mode(
+    box_w: int,
+    box_h: int,
+    poster_size: Optional[Tuple[int, int]],
+    poster_transparan: bool,
+) -> str:
+    if poster_size is None:
+        return "cover"
+    if poster_transparan:
+        return "alpha-contain"
+    box_aspect = box_w / max(1, box_h)
+    img_aspect = max(1, poster_size[0]) / max(1, poster_size[1])
+    factor = max(box_aspect / img_aspect, img_aspect / box_aspect)
+    return "cover" if factor <= 1.20 else "contain"
+
+
+def _contain_rect(
+    poster_size: Tuple[int, int], box: Tuple[int, int, int, int]
+) -> Tuple[int, int, int, int]:
+    box_w = box[2] - box[0]
+    box_h = box[3] - box[1]
+    sw, sh = poster_size
+    scale = min(box_w / max(1, sw), box_h / max(1, sh))
+    dw = max(1, int(round(sw * scale)))
+    dh = max(1, int(round(sh * scale)))
+    dx = box[0] + (box_w - dw) // 2
+    dy = box[1] + (box_h - dh) // 2
+    return (dx, dy, dx + dw, dy + dh)
+
+
+def compute_layout(
+    data: CardData,
+    fonts: dict | None = None,
+    *,
+    poster_dipakai: bool = False,
+    profile: str = "embed",
+    poster_size: Optional[Tuple[int, int]] = None,
+    poster_transparan: bool = False,
+    step: Optional[str] = None,
+) -> CardLayout:
+    style = style_for_profile(profile)
+    width = int(style["W"])
+    max_h = int(style["MAX_H"])
+    poster_ideal = _poster_ideal_height(style, poster_size) if poster_dipakai else None
+
+    def build(step_key: str, use_fonts: Optional[dict] = None) -> CardLayout:
+        active_fonts = use_fonts if use_fonts is not None else load_fonts(1, step_key)
+        sizes = FONT_STEPS[step_key]
+        body_font = active_fonts["body"]
+        line_h = int(sizes["tinggi baris"])
+        label_to_text = int(sizes["label→teks"])
+
+        lomba = _wrap_text(_clean_text(data.lomba), body_font, int(style["LEFT_W"]))
+        hadiah = _wrap_text(_clean_text(data.hadiah), body_font, int(style["RIGHT_W"]))
+        deadline = _wrap_text(_clean_text(data.deadline), body_font, int(style["DEADLINE_W"]))
+        truncated = {"lomba": False, "hadiah": False, "deadline": False, "height": False}
+
+        def measure():
+            h_kolom = max(
+                int(style["H_KOLOM_MIN"]),
+                label_to_text + max(len(lomba), len(hadiah)) * line_h,
+            )
+            deadline_block = label_to_text + len(deadline) * line_h
+            non_poster = (
+                (int(style["GAP_POSTER"]) if poster_dipakai else 0)
+                + h_kolom
+                + int(style["GAP_BLOK"])
+                + deadline_block
+                + int(style["BOTTOM_PAD"])
+            )
+            return h_kolom, deadline_block, non_poster
+
+        h_kolom, deadline_block, non_poster = measure()
+        # Langkah E adalah batas bawah. Bila masih meluap, baris dipangkas dan
+        # dipandai (tidak pernah dipotong diam-diam).
+        while non_poster > max_h:
+            pilihan = [
+                (len(lomba), "lomba", int(style["LEFT_W"])),
+                (len(hadiah), "hadiah", int(style["RIGHT_W"])),
+                (len(deadline), "deadline", int(style["DEADLINE_W"])),
+            ]
+            pilihan = [item for item in pilihan if item[0] > 1]
+            if not pilihan:
+                truncated["height"] = True
+                break
+            _, key, col_w = max(pilihan, key=lambda item: item[0])
+            if key == "lomba":
+                lomba, cut = _truncate_lines(lomba, len(lomba) - 1, body_font, col_w)
+            elif key == "hadiah":
+                hadiah, cut = _truncate_lines(hadiah, len(hadiah) - 1, body_font, col_w)
+            else:
+                deadline, cut = _truncate_lines(deadline, len(deadline) - 1, body_font, col_w)
+            truncated[key] = truncated[key] or cut
+            h_kolom, deadline_block, non_poster = measure()
+
+        if poster_dipakai:
+            poster_h = max(0, min(int(poster_ideal), max_h - non_poster))
+            height = poster_h + non_poster
+            poster_rect: Optional[Tuple[int, int, int, int]] = (0, 0, width, poster_h)
+            mode = _poster_mode(width, poster_h, poster_size, poster_transparan)
+            if mode in {"contain", "alpha-contain"} and poster_size:
+                poster_draw_rect = _contain_rect(poster_size, poster_rect)
+            else:
+                poster_draw_rect = poster_rect
+            y_kolom = poster_h + int(style["GAP_POSTER"])
+        else:
+            poster_h = None
+            height = non_poster
+            poster_rect = None
+            poster_draw_rect = None
+            mode = "none"
+            y_kolom = 0
+
+        y_deadline = y_kolom + h_kolom + int(style["GAP_BLOK"])
+        return CardLayout(
+            height=height,
+            poster_h=poster_h,
+            poster_rect=poster_rect,
+            poster_draw_rect=poster_draw_rect,
+            poster_mode=mode,
+            y_kolom=y_kolom,
+            h_kolom=h_kolom,
+            cy=y_kolom + h_kolom / 2,
+            center_x=int(style["CENTER_X"]),
+            left_x=int(style["LEFT_X"]),
+            left_w=int(style["LEFT_W"]),
+            right_x=int(style["RIGHT_X"]),
+            right_w=int(style["RIGHT_W"]),
+            y_deadline=y_deadline,
+            deadline_x=int(style["DEADLINE_X"]),
+            deadline_w=int(style["DEADLINE_W"]),
+            lomba_lines=lomba,
+            hadiah_lines=hadiah,
+            deadline_lines=deadline,
+            poster_dipakai=poster_dipakai,
+            non_poster=non_poster,
+            font_step=step_key,
+            truncated=truncated,
+        )
+
+    if step is not None:
+        layout = build(step, fonts)
+    elif fonts is not None:
+        layout = build("A", fonts)
+    else:
+        layout = None
+        for key in FONT_STEPS:
+            candidate = build(key)
+            if (
+                candidate.non_poster <= max_h
+                and candidate.height <= max_h
+                and not any(candidate.truncated.values())
+            ):
+                layout = candidate
+                break
+        if layout is None:
+            # E adalah langkah terakhir; di sini pemotongan boleh terjadi,
+            # tetapi harus selalu ditandai di layout/RenderResult.
+            layout = build("E")
+    load_fonts(1, layout.font_step)
+    return layout
 
 
 def _hex_rgba(color: str, alpha: int = 255) -> Tuple[int, int, int, int]:
@@ -415,9 +589,9 @@ def _draw_text_spaced(draw: ImageDraw.ImageDraw, xy, text: str, font, fill,
     return x
 
 
-def _make_placeholder(size: Tuple[int, int]) -> Image.Image:
+def _make_placeholder(size: Tuple[int, int], style: Dict[str, object]) -> Image.Image:
     w, h = size
-    c1, c2, c3 = [_hex_rgba(c)[:3] for c in CARD_STYLE["PLACEHOLDER_GRADIENT"]]
+    c1, c2, c3 = [_hex_rgba(c)[:3] for c in style["PLACEHOLDER_GRADIENT"]]
     img = Image.new("RGBA", (w, h), (*c2, 255))
     px = img.load()
     for y in range(h):
@@ -436,10 +610,11 @@ def _make_placeholder(size: Tuple[int, int]) -> Image.Image:
     return img
 
 
-def _load_poster_image(poster: Optional[bytes]):
+def _load_poster_image(poster: Optional[bytes], style: Dict[str, object] | None = None):
     """Return (image_rgba | None, transparan: bool). Tidak pernah convert ke RGB."""
     if not poster:
         return None, False
+    active = style or CARD_STYLE
     try:
         Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
         img = Image.open(BytesIO(poster))
@@ -458,10 +633,10 @@ def _load_poster_image(poster: Optional[bytes]):
         alpha = frame.getchannel("A")
         hist = alpha.histogram()
         transparent_count = sum(hist[:250])
-        transparan = (transparent_count / (w * h)) >= CARD_STYLE["ALPHA_TRANSPARENT_RATIO"]
+        transparan = (transparent_count / (w * h)) >= float(active["ALPHA_TRANSPARENT_RATIO"])
 
         if transparan:
-            mask = alpha.point(lambda v: 255 if v > CARD_STYLE["ALPHA_CONTENT"] else 0)
+            mask = alpha.point(lambda v: 255 if v > int(active["ALPHA_CONTENT"]) else 0)
             bbox = mask.getbbox()
             if not bbox:
                 return None, True
@@ -516,9 +691,23 @@ def _draw_dash_segment(draw, cx_r: int, y_near: float, direction: int,
         y = y + direction * (dash + gap)
 
 
-def render_card(data: CardData, *, placeholder_poster: bool = False) -> RenderResult:
-    fonts_logical = load_fonts(1)
-    fonts_r = load_fonts(RENDER_SCALE)
+def render_card(data: CardData, *, placeholder_poster: bool = False,
+                profile: str = "embed") -> RenderResult:
+    style = style_for_profile(profile)
+    width = int(style["W"])
+    poster_img, poster_transparan = _load_poster_image(data.poster, style)
+    poster_dipakai = poster_img is not None or placeholder_poster
+    poster_size = poster_img.size if poster_img is not None else None
+
+    layout = compute_layout(
+        data,
+        poster_dipakai=poster_dipakai,
+        profile=profile,
+        poster_size=poster_size,
+        poster_transparan=poster_transparan,
+    )
+    sizes = FONT_STEPS[layout.font_step]
+    fonts_r = load_fonts(RENDER_SCALE, layout.font_step)
     label_font = fonts_r["label"]
     body_font = fonts_r["body"]
     poster_font = _load_one(
@@ -526,17 +715,13 @@ def render_card(data: CardData, *, placeholder_poster: bool = False) -> RenderRe
             ASSETS_FONTS / "Montserrat-Bold.ttf",
             ASSETS_FONTS / "Montserrat[wght].ttf",
         ],
-        CARD_STYLE["PLACEHOLDER_SIZE"] * RENDER_SCALE,
+        int(style["PLACEHOLDER_SIZE"]) * RENDER_SCALE,
         "Bold",
     )[0]
 
-    poster_img, poster_transparan = _load_poster_image(data.poster)
-    poster_dipakai = poster_img is not None or placeholder_poster
-    layout = compute_layout(data, fonts_logical, poster_dipakai=poster_dipakai)
-
-    W_r = W * RENDER_SCALE
+    W_r = width * RENDER_SCALE
     H_r = layout.height * RENDER_SCALE
-    bg = CARD_STYLE.get("bg")
+    bg = style.get("bg")
     base_color = _hex_rgba(bg) if bg else (0, 0, 0, 0)
     base = Image.new("RGBA", (W_r, H_r), base_color)
     layer = Image.new("RGBA", (W_r, H_r), (0, 0, 0, 0))
@@ -547,32 +732,54 @@ def render_card(data: CardData, *, placeholder_poster: bool = False) -> RenderRe
         x0, y0, x1, y1 = layout.poster_rect
         pw = (x1 - x0) * RENDER_SCALE
         ph = (y1 - y0) * RENDER_SCALE
-        if poster_img is not None and poster_transparan:
+        if layout.poster_mode == "alpha-contain":
             resized, px_off, py_off = _contain_paste(poster_img, pw, ph)
-            layer.alpha_composite(resized, dest=(x0 * RENDER_SCALE + px_off, y0 * RENDER_SCALE + py_off))
+            layer.alpha_composite(
+                resized,
+                dest=(x0 * RENDER_SCALE + px_off, y0 * RENDER_SCALE + py_off),
+            )
+        elif layout.poster_mode == "contain":
+            resized, px_off, py_off = _contain_paste(poster_img, pw, ph)
+            dx = x0 * RENDER_SCALE + px_off
+            dy = y0 * RENDER_SCALE + py_off
+            dw, dh = resized.size
+            mask = Image.new("L", (dw, dh), 0)
+            ImageDraw.Draw(mask).rounded_rectangle(
+                [0, 0, dw - 1, dh - 1],
+                radius=int(style["POSTER_RADIUS"]) * RENDER_SCALE,
+                fill=255,
+            )
+            layer.paste(resized, (dx, dy), mask)
+            border = max(1, int(round(int(style["POSTER_BORDER_W"]) * RENDER_SCALE)))
+            draw.rounded_rectangle(
+                [dx, dy, dx + dw - 1, dy + dh - 1],
+                radius=int(style["POSTER_RADIUS"]) * RENDER_SCALE,
+                outline=_hex_rgba(style["POSTER_BORDER"]),
+                width=border,
+            )
         else:
             if poster_img is not None:
                 poster_draw = _cover_crop(poster_img, pw, ph)
             else:
-                poster_draw = _make_placeholder((pw, ph))
+                poster_draw = _make_placeholder((pw, ph), style)
             mask = Image.new("L", (pw, ph), 0)
             ImageDraw.Draw(mask).rounded_rectangle(
                 [0, 0, pw - 1, ph - 1],
-                radius=CARD_STYLE["POSTER_RADIUS"] * RENDER_SCALE,
+                radius=int(style["POSTER_RADIUS"]) * RENDER_SCALE,
                 fill=255,
             )
             layer.paste(poster_draw, (x0 * RENDER_SCALE, y0 * RENDER_SCALE), mask)
-            border = max(1, int(round(CARD_STYLE["POSTER_BORDER_W"] * RENDER_SCALE)))
+            border = max(1, int(round(int(style["POSTER_BORDER_W"]) * RENDER_SCALE)))
             draw.rounded_rectangle(
                 [x0 * RENDER_SCALE, y0 * RENDER_SCALE,
                  x1 * RENDER_SCALE - 1, y1 * RENDER_SCALE - 1],
-                radius=CARD_STYLE["POSTER_RADIUS"] * RENDER_SCALE,
-                outline=_hex_rgba(CARD_STYLE["POSTER_BORDER"]),
+                radius=int(style["POSTER_RADIUS"]) * RENDER_SCALE,
+                outline=_hex_rgba(style["POSTER_BORDER"]),
                 width=border,
             )
             if poster_img is None and placeholder_poster:
                 label = "POSTER"
-                spacing = CARD_STYLE["PLACEHOLDER_SPACING"] * RENDER_SCALE
+                spacing = int(style["PLACEHOLDER_SPACING"]) * RENDER_SCALE
                 total = sum(poster_font.getlength(ch) for ch in label) + spacing * (len(label) - 1)
                 bb = poster_font.getbbox(label)
                 text_h = bb[3] - bb[1]
@@ -580,19 +787,20 @@ def render_card(data: CardData, *, placeholder_poster: bool = False) -> RenderRe
                 ty = y0 * RENDER_SCALE + (ph - text_h) / 2 - bb[1]
                 _draw_text_spaced(
                     draw, (tx, ty), label, poster_font,
-                    _hex_rgba(CARD_STYLE["PLACEHOLDER_TEXT"]), spacing,
+                    _hex_rgba(style["PLACEHOLDER_TEXT"]), spacing,
                 )
 
-    label_color = _hex_rgba(CARD_STYLE["LABEL"])
-    text_color = _hex_rgba(CARD_STYLE["TEXT"])
-    label_spacing = CARD_STYLE["LABEL_SPACING"] * RENDER_SCALE
+    label_color = _hex_rgba(style["LABEL"])
+    text_color = _hex_rgba(style["TEXT"])
+    label_spacing = float(sizes["jarak huruf label"]) * RENDER_SCALE
+    line_h = int(sizes["tinggi baris"])
+    label_to_text = int(sizes["label→teks"])
     y_k = layout.y_kolom
-    line_h = CARD_STYLE["LINE_H"]
 
     _draw_text_spaced(
         draw,
         (layout.left_x * RENDER_SCALE, y_k * RENDER_SCALE),
-        "LOMBA".upper(), label_font, label_color, label_spacing,
+        "CHALLANGES".upper(), label_font, label_color, label_spacing,
     )
     _draw_text_spaced(
         draw,
@@ -602,12 +810,12 @@ def render_card(data: CardData, *, placeholder_poster: bool = False) -> RenderRe
 
     for i, line in enumerate(layout.lomba_lines):
         draw.text(
-            (layout.left_x * RENDER_SCALE, (y_k + CARD_STYLE["LABEL_TO_TEXT"] + i * line_h) * RENDER_SCALE),
+            (layout.left_x * RENDER_SCALE, (y_k + label_to_text + i * line_h) * RENDER_SCALE),
             line, font=body_font, fill=text_color,
         )
     for i, line in enumerate(layout.hadiah_lines):
         draw.text(
-            (layout.right_x * RENDER_SCALE, (y_k + CARD_STYLE["LABEL_TO_TEXT"] + i * line_h) * RENDER_SCALE),
+            (layout.right_x * RENDER_SCALE, (y_k + label_to_text + i * line_h) * RENDER_SCALE),
             line, font=body_font, fill=text_color,
         )
 
@@ -618,7 +826,7 @@ def render_card(data: CardData, *, placeholder_poster: bool = False) -> RenderRe
     half = CARD_STYLE["DIAMOND_HALF"]
     y_top = y_k * RENDER_SCALE
     y_bot = (y_k + layout.h_kolom) * RENDER_SCALE
-    dash_color = _hex_rgba(CARD_STYLE["DASH"])
+    dash_color = _hex_rgba(style["DASH"])
     _draw_dash_segment(draw, cx_r, layout.cy - half - gap, -1,
                        y_k, layout.cy - half - gap, dash_color)
     _draw_dash_segment(draw, cx_r, layout.cy + half + gap, +1,
@@ -634,52 +842,53 @@ def render_card(data: CardData, *, placeholder_poster: bool = False) -> RenderRe
     draw.polygon(diamond, fill=(0, 0, 0, 0))
     draw.line(
         diamond + [diamond[0]],
-        fill=_hex_rgba(CARD_STYLE["DIAMOND_LINE"]),
+        fill=_hex_rgba(style["DIAMOND_LINE"]),
         width=max(1, int(round(CARD_STYLE["DIAMOND_LINE_W"] * RENDER_SCALE))),
         joint="curve",
     )
     dot_r = CARD_STYLE["DIAMOND_DOT_R"] * RENDER_SCALE
     draw.ellipse(
         [cx_r - dot_r, cy_r - dot_r, cx_r + dot_r, cy_r + dot_r],
-        fill=_hex_rgba(CARD_STYLE["DIAMOND_DOT"]),
+        fill=_hex_rgba(style["DIAMOND_DOT"]),
     )
 
     _draw_text_spaced(
         draw,
-        (CARD_STYLE["DEADLINE_X"] * RENDER_SCALE, layout.y_deadline * RENDER_SCALE),
+        (layout.deadline_x * RENDER_SCALE, layout.y_deadline * RENDER_SCALE),
         "DEADLINE".upper(), label_font, label_color, label_spacing,
     )
     for i, line in enumerate(layout.deadline_lines):
         draw.text(
-            (CARD_STYLE["DEADLINE_X"] * RENDER_SCALE,
-             (layout.y_deadline + CARD_STYLE["LABEL_TO_TEXT"] + i * line_h) * RENDER_SCALE),
+            (layout.deadline_x * RENDER_SCALE,
+             (layout.y_deadline + label_to_text + i * line_h) * RENDER_SCALE),
             line, font=body_font, fill=text_color,
         )
 
     composed = Image.alpha_composite(base, layer)
     final = composed.resize(
-        (W * OUTPUT_SCALE, layout.height * OUTPUT_SCALE),
+        (width * OUTPUT_SCALE, layout.height * OUTPUT_SCALE),
         Image.LANCZOS,
     )
     buf = BytesIO()
-    final.save(buf, format="PNG")
+    final.save(buf, format="PNG", optimize=True)
     return RenderResult(
         png=buf.getvalue(),
         poster_dipakai=poster_dipakai,
         poster_transparan=poster_transparan,
         layout=layout,
+        truncated=layout.truncated,
     )
 
 
-def render_card_png(data: CardData) -> bytes:
-    return render_card(data, placeholder_poster=False).png
+def render_card_png(data: CardData, *, profile: str = "embed") -> bytes:
+    return render_card(data, placeholder_poster=False, profile=profile).png
 
 
-def render_demo_png() -> bytes:
+def render_demo_png(*, profile: str = "embed") -> bytes:
     data = CardData(
         lomba="[Deskripsi singkat tantangan]",
         hadiah="[Hadiah yang disediakan]",
         deadline="[Tanggal dan waktu]",
         poster=None,
     )
-    return render_card(data, placeholder_poster=True).png
+    return render_card(data, placeholder_poster=True, profile=profile).png

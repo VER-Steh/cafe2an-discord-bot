@@ -1,7 +1,7 @@
 # PROGRES KARTU CHALLENGE
 
 Repo: https://github.com/VER-Steh/cafe2an-discord-bot (file utama: `main.py`, bukan `bot_komunitas.py`)
-Worktree kerja: C:\Users\Lenovo\AppData\Local\Temp\opencode\cafe2an-card-render (HEAD 05185a6)
+Worktree kerja: C:\Users\Lenovo\AppData\Local\Temp\opencode\cafe2an-card-render (HEAD 8f3fa22)
 
 ## Status tugas
 
@@ -13,6 +13,9 @@ Worktree kerja: C:\Users\Lenovo\AppData\Local\Temp\opencode\cafe2an-card-render 
 | 3 - Pratinjau dan checklist | SELESAI | 3 PNG di `preview/` + `CHECKLIST-MANUAL-KARTU-CHALLENGE.md`. |
 | 4A - Revisi card_renderer.py | SELESAI | 13 tes renderer + 19 tes semua lulus; 8 preview baru di `preview/`; static font Montserrat-Bold + OpenSans-Regular ditambahkan. Tidak ada perubahan `main.py`. |
 | 4B - Jalur poster dan integrasi | SELESAI | `poster_pipeline.py` + integrasi di `main.py` + Dockerfile. 6 tes baru; seluruh tes 25 OK; py_compile OK. Tidak ada commit. |
+| 5A - Kesetiaan input + teks embed | LANGKAH 1B + 2A SELESAI | `scripts/diagnose_text.py` dibuat; DB nyata tidak ada di mesin ini. `card_text.py` dipakai di on_submit, `_clean_text`, dan `_potong_field`. Deadline jadi `paragraph`. Judul embed tanpa counter, status hanya di description. 8 tes baru; seluruh tes 33 OK; py_compile OK. Tidak ada commit. |
+| 5B - Renderer adaptif | SELESAI | `CARD_PROFILES`, geometry 400/520, lima langkah font A–E, font OpenSans-Medium, OUTPUT_SCALE=3, mode poster cover/contain/alpha-contain, `truncated` terlapor. 14 tes renderer + 34 tes semua OK; py_compile OK; 6 skenario preview. Tidak ada commit. |
+| 5C - Notifikasi + mode lampiran | SELESAI | `CHALLENGE_CARD_ATTACHMENT`, kartu lampiran profil 520 (`challenge-NN-lampiran.png`), notifikasi truncasi di follow-up ephemeral. 4 tes integrasi baru; seluruh tes 38 OK; py_compile OK. Siap commit. |
 
 ## Catatan penting (dari Tugas 0)
 - File target prompt adalah `bot_komunitas.py`, tetapi repo ini memakai `main.py` (single-file). Tidak ada `bot_komunitas.py`.
@@ -29,6 +32,9 @@ Worktree kerja: C:\Users\Lenovo\AppData\Local\Temp\opencode\cafe2an-card-render 
 - 2026-12-16: Tugas 3 selesai. `scripts/render_card_demo.py` menghasilkan `preview/card_demo.png` (960x708), `preview/card_demo_no_poster.png` (960x276), `preview/card_demo_long.png` (960x928). Checklist manual: `CHECKLIST-MANUAL-KARTU-CHALLENGE.md`. Seluruh tes: 18 OK.
 - 2026-12-16: Tugas 4A selesai. Kanvas RGBA transparan 400 logis -> PNG 800px; font statis Montserrat-Bold/OpenSans-Regular ditambahkan; dash simetris; alpha poster dipertahankan. Tes renderer 13 OK, seluruh tes 19 OK. Delapan preview baru: `demo/panjang/tanpa_poster/poster_transparan` × (`_on_dark`, `_1x`). Font lama yang dipakai preview sebelumnya: `Montserrat[wght].ttf` variabel pada axis default 100 (Thin) untuk label, `OpenSans-Regular.ttf` variabel pada axis default 400 (Regular) untuk isi. Tidak ada perubahan pada `main.py`.
 - 2026-12-16: Tugas 4B selesai. `poster_pipeline.py` menormalkan poster alpha -> RGBA + PNG, frame pertama GIF/WebP, batas 1600 px alpha-preserving. `main.py` memakai hasil normalisasi untuk render, file fallback legacy, dan penyimpanan lokal. Dockerfile menyalin `poster_pipeline.py`. Tes baru 6 OK; seluruh tes 25 OK; py_compile OK. Tidak ada commit.
+- 2026-12-16: Tugas 5A LANGKAH 1B + 2A selesai. Diagnosis: `data/cafe2an.db` tidak ada di worktree (hanya `.gitkeep`), jadi 1c/1e/1f dijawab dari kode; tidak ada karakter non-ASCII nyata yang bisa diukur untuk LANGKAH 1d. `card_text.py` menormalkan CRLF/CR, literal `\n`, spasi tepi baris, maksimal 2 baris kosong; dipakai di `on_submit`, `card_renderer._clean_text`, dan `_potong_field`. Deadline modal `paragraph` (max_length 120 tetap). Kedua builder embed memakai title `✦ CHALLANGES CAFE2_AN` dan description `-# OPEN • NN/50`. Dockerfile menyalin modul baru. Tes baru 8 OK; seluruh tes 33 OK; py_compile OK. Tidak ada commit.
+- 2026-12-16: Tugas 5B selesai. `card_renderer.py` memakai `CARD_PROFILES` (`embed` 400/300, `attachment` 520/400 untuk 5C), `geometry_for_width` (400 → `192/168/236/160/392`; 520 → `250/226/294/222/512`), langkah font A–E, `OpenSans-Medium.ttf`, `OUTPUT_SCALE=3`/`RENDER_SCALE=6` (bisa 2/3/4 lewat `CHALLENGE_CARD_SCALE`), warna baru, label `CHALLANGES`, dan poster cover/contain/alpha-contain. `_wrap_text` tidak lagi memotong tetap; kalau langkah E masih meluap, baris dipangkas dengan `…` dan dicatat di `RenderResult.truncated`/`layout.truncated`. Tes renderer ditulis ulang jadi 14 tes; seluruh tes 34 OK; py_compile OK. Enam preview: `demo`, `tanpa_poster`, `poster_transparan`, `ramai`, `sangat_panjang`, `contoh_user`. Tidak ada commit.
+- 2026-12-16: Tugas 5C selesai. `main.py` memakai `_env_flag`, `CHALLENGE_CARD_ATTACHMENT` (default aktif), merender kartu kedua dengan profil `attachment` sebagai `challenge-NN-lampiran.png`, dan mengirim follow-up ephemeral berisi notifikasi pemotongan (`LOMBA`/`HADIAH`/`DEADLINE`/`TINGGI`) untuk kartu maupun lampiran. Embed tetap memakai kartu profil `embed`; lampiran non-gambar tetap ikut. `.env.example` ditambah tiga nama key kartu. Tes integrasi baru 4; seluruh tes 38 OK; py_compile OK. Siap commit sesuai permintaan owner.
 
 ## Checklist uji manual (TUGAS 4B)
 
@@ -36,7 +42,7 @@ Worktree kerja: C:\Users\Lenovo\AppData\Local\Temp\opencode\cafe2an-card-render 
 - [ ] Latar poster tetap transparan: tidak ada latar putih, tidak ada kotak-kotak hitam.
 - [ ] Gambar kartu tampil selebar ±400 px di Discord dan teks masih terbaca (tidak mengecil).
 - [ ] Tidak ada panel yang lebih terang di sekeliling kartu.
-- [ ] Label LOMBA / HADIAH / DEADLINE tebal dan berwarna krem.
+- [ ] Label CHALLANGES / HADIAH / DEADLINE tebal dan berwarna krem.
 - [ ] Join beberapa kali: counter berubah, gambar kartu tetap ada.
 - [ ] Cek di HP: keterbacaan teks masih oke.
 - [ ] Cek tema terang: teks krem tidak terbaca — batasan yang diketahui, hanya dilaporkan.

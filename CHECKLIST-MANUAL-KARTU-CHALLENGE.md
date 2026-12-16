@@ -1,31 +1,37 @@
 # Checklist Manual — Kartu Challenge PNG (CAFE2_AN)
 
 Buka file di folder `preview/`:
-- `card_demo.png` — demo dengan placeholder poster.
-- `card_demo_no_poster.png` — tanpa poster.
-- `card_demo_long.png` — teks panjang + poster nyata (crop cover).
+- `demo_1x.png` — demo dengan placeholder poster (400×300).
+- `tanpa_poster_1x.png` — tanpa poster (400×124).
+- `poster_transparan_1x.png` — poster alpha (400×300).
+- `ramai_1x.png` — teks banyak baris + poster (400×300).
+- `sangat_panjang_1x.png` — truncasi terlapor (400×298).
+- `contoh_user_1x.png` — contoh teks/poster pemilik (400×300).
 
 ## A. Pratinjau statis (Pillow)
 
-- [ ] `card_demo.png` berukuran **960×708**, latar abu tua opaque (`#2B2D31`), tidak transparan.
+- [ ] `demo_1x.png` berukuran **400×300**, latar kartu transparan; pratinjau `demo_on_dark.png` menempel di tiga latar gelap.
 - [ ] Blok poster ada di atas, sudut membulat, border tipis, dan teks `POSTER` di tengah (placeholder demo).
-- [ ] `LOMBA` di kiri, `HADIAH` di kanan; keduanya sejajar, tidak tumpang tindih dengan divider.
+- [ ] `CHALLANGES` di kiri, `HADIAH` di kanan; keduanya sejajar, tidak tumpang tindih dengan divider.
 - [ ] Garis putus-putus vertikal di tengah dan diamond kecil dengan titik tengah oranye terlihat jelas.
 - [ ] `DEADLINE` ada di bawah dua kolom, teks tidak keluar area kartu.
-- [ ] `card_demo_no_poster.png` berukuran **960×276**: blok poster benar-benar hilang, `y_kolom = 0`, tidak ada ruang kosong besar di atas.
-- [ ] `card_demo_long.png` berukuran **960×928**: poster ter-crop cover (tidak gepeng), teks panjang ter-wrap rapi,ada elipsis `…` jika terpotong, dan tidak ada teks yang menimpa divider/kolom lain.
+- [ ] `tanpa_poster_1x.png` berukuran **400×124**: blok poster benar-benar hilang, `y_kolom = 0`, tidak ada ruang kosong besar di atas.
+- [ ] `sangat_panjang_1x.png` berukuran **400×298**: langkah font turun ke E, elipsis `…` muncul, dan metrik `truncated` di konsol mencantumkan `lomba`/`hadiah`.
 - [ ] Emoji di teks tidak dirender sebagai kotak/`?` (memang sengaja dibuang oleh renderer).
 - [ ] Karakter aksen (`é`, `ï`, `—`) masih terbaca normal.
 
 ## B. Perilaku di Discord (setelah deploy / manual oleh owner)
 
-- [ ] `/challange` dengan `CHALLENGE_CARD_IMAGE=1` mengirim embed yang judulnya tetap `✦ CHALLANGES CAFE2_AN · NN/50` (termasuk ejaan `CHALLANGES`) dan deskripsi/status tetap `OPEN · NN/50`.
-- [ ] Isi LOMBA/HADIAH/DEADLINE sudah **tidak** lagi jadi field embed; tampil di dalam satu attachment `challenge-<id>.png`.
+- [ ] `/challange` dengan `CHALLENGE_CARD_IMAGE=1` mengirim embed berjudul `✦ CHALLANGES CAFE2_AN` dan description `-# OPEN • NN/50`.
+- [ ] Isi LOMBA/HADIAH/DEADLINE sudah **tidak** lagi jadi field embed; tampil di dalam attachment `challenge-<nomor>.png`.
 - [ ] Embed hanya memakai satu attachment PNG untuk kartu; lampiran non-gambar (jika ada) tetap ikut terpasang.
-- [ ] Poster yang dikirim user ikut ter-embed di PNG (crop cover), bukan lagi dikirim sebagai file terpisah `poster.*` pada mode gambar.
+- [ ] Dengan `CHALLENGE_CARD_ATTACHMENT=1`, pesan juga memuat `challenge-<nomor>-lampiran.png` (profil 520) yang bisa dibuka ukuran penuh.
+- [ ] Follow-up ephemeral admin menyebut nama lampiran dan, bila ada, notifikasi `Teks dipangkas: ...` untuk kartu/lampiran.
+- [ ] Poster yang dikirim user ikut ter-embed di PNG, bukan lagi dikirim sebagai file terpisah `poster.*` pada mode gambar.
 - [ ] File poster tersimpan di `data/posters/<nomor><ext>` dan kolom `challenges.poster_path` terisi di SQLite `data/cafe2an.db`.
 - [ ] Jika modul `card_renderer`/font gagal di-load atau render error, bot **tidak crash**: fallback ke embed lama berisi field LOMBA / ornamen / HADIAH / DEADLINE + poster `poster.*`.
 - [ ] Jika `CHALLENGE_CARD_IMAGE=0`, bot memakai embed lama (mode gambar mati) tanpa error.
+- [ ] Jika `CHALLENGE_CARD_ATTACHMENT=0`, hanya kartu embed yang dikirim (tanpa file lampiran 520).
 - [ ] Tombol/komponen bawah kartu (jika ada di versi deploy) tetap berfungsi seperti sebelumnya — integrasi ini tidak mengubah tombol.
 - [ ] `/challange-menang` tetap berfungsi seperti sebelumnya (tidak tersentuh).
 

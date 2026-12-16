@@ -25,6 +25,8 @@ from discord import app_commands
 from discord.ext import commands
 from dotenv import load_dotenv
 
+from card_text import normalize_card_text
+
 # ------------------------------------------------------------------
 # KONFIGURASI
 # ------------------------------------------------------------------
@@ -46,6 +48,11 @@ def _env_list(name: str, default):
         return default
     items = tuple(part.strip() for part in raw.split(",") if part.strip())
     return items or default
+
+
+def _env_flag(name: str, default: str = "1") -> bool:
+    """Flag 0/false/no/off -> mati; nilai lain -> nyala."""
+    return (os.getenv(name) or default).strip().lower() not in {"0", "false", "no", "off"}
 
 WELCOME_IMAGE_PATH = BASE_DIR / "assets" / "welcome.png"
 ABOUT_IMAGE_PATH = BASE_DIR / "assets" / "about.png"
@@ -130,13 +137,20 @@ REGION_LAST_SHOWN: dict[tuple[int, int, str], int] = {}
 # F31 — challenge admin. Angka ini HANYA untuk tampilan "1/50", bukan batas
 # keras: challenge ke-51 dan seterusnya tetap boleh dibuat.
 CHALLENGE_TOTAL = 50
-CHALLENGE_CARD_IMAGE = os.getenv("CHALLENGE_CARD_IMAGE", "1").strip().lower() not in {"0", "false", "no", "off"}
+CHALLENGE_CARD_IMAGE = _env_flag("CHALLENGE_CARD_IMAGE", "1")
+# TUGAS 5C — lampiran kartu ukuran penuh (profil 520) di samping embed 400.
+CHALLENGE_CARD_ATTACHMENT = _env_flag("CHALLENGE_CARD_ATTACHMENT", "1")
 POSTERS_DIR = BASE_DIR / "data" / "posters"
 
 try:
-    from card_renderer import CardData, render_card_png as _render_card_png
+    from card_renderer import (
+        CardData,
+        render_card as _render_card,
+        render_card_png as _render_card_png,
+    )
 except Exception:  # pragma: no cover - fallback jika modul/font belum siap
     CardData = None
+    _render_card = None
     _render_card_png = None
 
 try:
@@ -1883,7 +1897,7 @@ DIAMOND_DIVIDER = "⋮\n⋮\n◇\n⋮\n⋮"
 
 
 def _potong_field(teks: str | None, batas: int = 1024) -> str:
-    teks = (teks or "").strip() or "-"
+    teks = normalize_card_text(teks).strip() or "-"
     return teks if len(teks) <= batas else teks[: batas - 1] + "…"
 
 
@@ -1891,7 +1905,7 @@ def build_challenge_embed(number: int, challenge_text: str, reward_text: str,
                           deadline: str = "", poster_name: str = "") -> discord.Embed:
     """Kartu challange legacy (fallback): judul, status, LOMBA/HADIAH/DEADLINE, poster."""
     embed = discord.Embed(
-        title=f"✦ CHALLANGES CAFE2_AN · {number:02d}/{CHALLENGE_TOTAL}",
+        title="✦ CHALLANGES CAFE2_AN",
         description=f"-# OPEN • {number:02d}/{CHALLENGE_TOTAL}",
         color=CHALLENGE_EMBED_COLOR,
     )
@@ -1910,12 +1924,42 @@ def build_challenge_embed(number: int, challenge_text: str, reward_text: str,
 def build_challenge_image_embed(number: int, image_name: str) -> discord.Embed:
     """Kartu challange mode gambar: judul/status sama, konten dari PNG attachment."""
     embed = discord.Embed(
-        title=f"✦ CHALLANGES CAFE2_AN · {number:02d}/{CHALLENGE_TOTAL}",
+        title="✦ CHALLANGES CAFE2_AN",
         description=f"-# OPEN • {number:02d}/{CHALLENGE_TOTAL}",
         color=CHALLENGE_EMBED_COLOR,
     )
     embed.set_image(url=f"attachment://{image_name}")
     return embed
+
+
+def _format_truncation_notice(truncated: dict | None) -> str:
+    """Notifikasi admin untuk baris/tinggi yang dipangkas renderer 5B."""
+    if not truncated:
+        return ""
+    nama = {"lomba": "LOMBA", "hadiah": "HADIAH", "deadline": "DEADLINE", "height": "TINGGI"}
+    potong = [nama[key] for key in ("lomba", "hadiah", "deadline", "height") if truncated.get(key)]
+    if not potong:
+        return ""
+    return "Teks dipangkas: " + ", ".join(potong) + "."
+
+
+def build_challenge_followup(code: str, number: int, notices: dict | None,
+                             attachment_mode: bool) -> str:
+    """Balasan ephemeral: sukses + notifikasi truncasi + info lampiran."""
+    pesan = f"Challenge **{code}** berhasil dikirim."
+    tambahan = []
+    for profile, label in (("embed", "Kartu"), ("attachment", "Lampiran")):
+        notice = _format_truncation_notice((notices or {}).get(profile))
+        if notice:
+            tambahan.append(f"{label}: {notice}")
+    if attachment_mode:
+        tambahan.append(
+            f"Lampiran ukuran penuh: `challenge-{number}-lampiran.png`."
+        )
+    if tambahan:
+        pesan += "\n" + "\n".join(tambahan)
+    return pesan
+
 
 class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
     """F31 — pop-up isi challenge; lampiran jadi FileUpload di dalam modal."""
@@ -1941,7 +1985,7 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
         )
         self.deadline = kotak(
             placeholder="Contoh: 20 Des 2026, 23:59 WIB",
-            style=discord.TextStyle.short,
+            style=discord.TextStyle.paragraph,
             max_length=120,
             required=True,
         )
@@ -1961,9 +2005,9 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
-        challenge_text = self.challangenya.value.strip()
-        reward_text = self.hadiahnya.value.strip()
-        deadline = (self.deadline.value or "").strip()
+        challenge_text = normalize_card_text(self.challangenya.value)
+        reward_text = normalize_card_text(self.hadiahnya.value)
+        deadline = normalize_card_text(self.deadline.value or "")
         guild = interaction.guild
         channel = interaction.channel
         if guild is None or not isinstance(channel, discord.TextChannel):
@@ -2017,10 +2061,13 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
         attachment_url = ", ".join(item.url for item in lampiran)
         poster_path = ""
 
-        use_image = CHALLENGE_CARD_IMAGE and _render_card_png is not None and CardData is not None
+        use_image = CHALLENGE_CARD_IMAGE and _render_card is not None and CardData is not None
         render_failed = False
         card_png: bytes | None = None
+        attachment_png: bytes | None = None
+        notices: dict[str, dict] = {}
         card_name = f"challenge-{nomor}.png"
+        lampiran_name = f"challenge-{nomor}-lampiran.png"
 
         if use_image:
             try:
@@ -2030,7 +2077,15 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
                     deadline=deadline,
                     poster=poster_bytes,
                 )
-                card_png = await asyncio.to_thread(_render_card_png, card_data)
+                embed_result = await asyncio.to_thread(_render_card, card_data)
+                card_png = embed_result.png
+                notices["embed"] = embed_result.truncated
+                if CHALLENGE_CARD_ATTACHMENT:
+                    attachment_result = await asyncio.to_thread(
+                        _render_card, card_data, profile="attachment"
+                    )
+                    attachment_png = attachment_result.png
+                    notices["attachment"] = attachment_result.truncated
             except Exception:
                 render_failed = True
                 log.error("Gagal render kartu challenge %s", code, exc_info=True)
@@ -2048,6 +2103,10 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
         if use_image and card_png and not render_failed:
             embed = build_challenge_image_embed(nomor, card_name)
             send_files = [discord.File(io.BytesIO(card_png), filename=card_name)]
+            if attachment_png:
+                send_files.append(
+                    discord.File(io.BytesIO(attachment_png), filename=lampiran_name)
+                )
             # Pertahankan lampiran non-gambar asli (jika ada) agar tidak hilang.
             for f in files:
                 ext = Path(f.filename or "").suffix.lower()
@@ -2083,7 +2142,12 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
             poster_path=poster_path,
         )
         await interaction.followup.send(
-            f"Challenge **{code}** berhasil dikirim.",
+            build_challenge_followup(
+                code,
+                nomor,
+                {} if (not use_image or render_failed) else notices,
+                attachment_png is not None,
+            ),
             ephemeral=True,
         )
 
