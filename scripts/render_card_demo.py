@@ -1,103 +1,116 @@
+"""Hasilkan pratinjau kartu challenge TUGAS 4A.
+
+Empat skenario, dua file each:
+  preview/<nama>_on_dark.png  : 3 salinan 800px di atas #1E1F22/#2B2D31/#313338
+  preview/<nama>_1x.png       : 400px (ukuran tampil Discord) di atas #2B2D31
+"""
+
 from __future__ import annotations
 
-import io
 import sys
+from io import BytesIO
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 from PIL import Image
 
-from card_renderer import CardData, load_fonts, render_card
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from card_renderer import FONT_INFO, CardData, render_card  # noqa: E402
+
+PREVIEW = ROOT / "preview"
+PREVIEW.mkdir(exist_ok=True)
+
+DARKS = ["#1E1F22", "#2B2D31", "#313338"]
+GAP = 20
+ONE_X_BG = "#2B2D31"
 
 
-def _font_name(font) -> str:
-    path = getattr(font, "path", None)
-    if path:
-        return str(path)
-    return getattr(font, "name", None) or repr(font)[:80]
-
-
-def _make_poster_bytes(width: int, height: int, color: tuple[int, int, int]) -> bytes:
-    buf = io.BytesIO()
-    Image.new("RGB", (width, height), color).save(buf, format="PNG")
+def _png(img: Image.Image) -> bytes:
+    buf = BytesIO()
+    img.save(buf, format="PNG")
     return buf.getvalue()
 
 
-def _render_and_save(name: str, data: CardData, *, placeholder: bool,
-                    out_dir: Path, fonts: dict) -> None:
-    result = render_card(data, placeholder_poster=placeholder)
-    out_path = out_dir / f"{name}.png"
-    out_path.write_bytes(result.png)
-    img = Image.open(out_path)
-    print(f"--- {name} ---")
-    print(f"PNG size: {img.size[0]}x{img.size[1]}")
-    print(f"y_kolom: {result.layout.y_kolom}")
-    print(f"H_kolom: {result.layout.h_kolom}")
-    print(f"height: {result.layout.height}")
-    print(f"font label used: {_font_name(fonts['label'])}")
-    print(f"font text used: {_font_name(fonts['text'])}")
-    print(f"poster_dipakai: {result.poster_dipakai}")
-    print(f"output: {out_path}")
+def _flat_poster(color: str) -> bytes:
+    return _png(Image.new("RGB", (600, 400), color))
+
+
+def _transparent_poster() -> bytes:
+    img = Image.new("RGBA", (600, 300), (0, 0, 0, 0))
+    px = img.load()
+    cx, cy = 300, 150
+    for y in range(300):
+        for x in range(600):
+            if ((x - cx) / 210) ** 2 + ((y - cy) / 110) ** 2 <= 1:
+                px[x, y] = (138, 138, 138, 255)
+            elif (x // 40 + y // 40) % 2 == 0:
+                px[x, y] = (255, 255, 255, 0)
+            else:
+                px[x, y] = (0, 0, 0, 0)
+    return _png(img)
+
+
+SCENARIOS = [
+    (
+        "demo",
+        CardData("[Deskripsi singkat tantangan]", "[Hadiah yang disediakan]", "[Tanggal dan waktu]"),
+        True,
+    ),
+    (
+        "panjang",
+        CardData(
+            "A" * 280,
+            "Hadiah pertama\nHadiah kedua\nHadiah ketiga",
+            "B" * 90,
+            _flat_poster("#5A4A40"),
+        ),
+        False,
+    ),
+    (
+        "tanpa_poster",
+        CardData("Challenge singkat", "Voucher 50K", "31 Des 2026, 23:59"),
+        False,
+    ),
+    (
+        "poster_transparan",
+        CardData("Challenge transparan", "Merch eksklusif", "31 Des 2026", _transparent_poster()),
+        False,
+    ),
+]
 
 
 def main() -> None:
-    fonts = load_fonts()
-    out_dir = ROOT / "preview"
-    out_dir.mkdir(parents=True, exist_ok=True)
+    for name, data, placeholder in SCENARIOS:
+        res = render_card(data, placeholder_poster=placeholder)
+        L = res.layout
+        card = Image.open(BytesIO(res.png)).convert("RGBA")
 
-    # 1. Demo utama: placeholder poster aktif (mockup asli)
-    _render_and_save(
-        "card_demo",
-        CardData(
-            lomba="[Deskripsi singkat tantangan]",
-            hadiah="[Hadiah yang disediakan]",
-            deadline="[Tanggal dan waktu]",
-            poster=None,
-        ),
-        placeholder=True,
-        out_dir=out_dir,
-        fonts=fonts,
-    )
+        total_w = card.width * 3 + GAP * 2
+        dark = Image.new("RGBA", (total_w, card.height), (0, 0, 0, 255))
+        for i, color in enumerate(DARKS):
+            c = color.lstrip("#")
+            swatch = Image.new(
+                "RGBA",
+                (card.width, card.height),
+                (int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16), 255),
+            )
+            dark.alpha_composite(swatch, dest=(i * (card.width + GAP), 0))
+        dark.alpha_composite(card, dest=(0, 0))
+        dark.alpha_composite(card, dest=(card.width + GAP, 0))
+        dark.alpha_composite(card, dest=(2 * (card.width + GAP), 0))
+        dark.convert("RGB").save(PREVIEW / f"{name}_on_dark.png")
 
-    # 2. Tanpa poster: blok poster benar-benar dihilangkan
-    _render_and_save(
-        "card_demo_no_poster",
-        CardData(
-            lomba="Buat thread diskusi bertema kopi susu.",
-            hadiah="Badge eksklusif CAFE2_AN.",
-            deadline="20 Desember 2026, 23.59 WIB",
-            poster=None,
-        ),
-        placeholder=False,
-        out_dir=out_dir,
-        fonts=fonts,
-    )
+        one_x = card.resize((400, card.height // 2), Image.LANCZOS)
+        bg = Image.new("RGBA", one_x.size, (43, 45, 49, 255))
+        bg.alpha_composite(one_x)
+        bg.convert("RGB").save(PREVIEW / f"{name}_1x.png")
 
-    # 3. Teks panjang + poster nyata (crop cover)
-    long_lomba = (
-        "Tulis cerita pendek bertema kopi dan persahabatan di cafe. "
-        "Minimal 500 kata, boleh ditambahkan foto suasana cafe, dan "
-        "pastikan tidak ada plagiat serta gunakan bahasa yang sopan."
-    )
-    long_hadiah = (
-        "Saldo 100.000 Robux untuk 5 peserta terbaik, badge eksklusif "
-        "CAFE2_AN, dan kesempatan tampil di gallery komunitas."
-    )
-    long_deadline = (
-        "31 Desember 2026 pukul 23.59 WIB. Kumpulkan karya lewat channel "
-        "#challange sebelum deadline berakhir."
-    )
-    poster = _make_poster_bytes(1200, 600, (88, 72, 64))
-    _render_and_save(
-        "card_demo_long",
-        CardData(lomba=long_lomba, hadiah=long_hadiah, deadline=long_deadline, poster=poster),
-        placeholder=False,
-        out_dir=out_dir,
-        fonts=fonts,
-    )
+        print(
+            f"{name}: poster_h={L.poster_h} y_kolom={L.y_kolom} "
+            f"H_kolom={L.h_kolom} y_deadline={L.y_deadline} "
+            f"height={L.height} FONT_INFO={FONT_INFO}"
+        )
 
 
 if __name__ == "__main__":

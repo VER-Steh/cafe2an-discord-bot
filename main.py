@@ -139,6 +139,11 @@ except Exception:  # pragma: no cover - fallback jika modul/font belum siap
     CardData = None
     _render_card_png = None
 
+try:
+    from poster_pipeline import normalize_poster_bytes as _normalize_poster_bytes
+except Exception:  # pragma: no cover - fallback jika Pillow/modul belum siap
+    _normalize_poster_bytes = None
+
 # F12-F27 - member management, moderasi, auto moderation, logging
 LOG_DB_PREFIX = "log_channel:"
 SPAM_LIMIT = 5           # 5 pesan ...
@@ -1972,6 +1977,7 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
 
         poster_bytes: bytes | None = None
         poster_ext = ".png"
+        poster_index: int | None = None
         lampiran = list(self.lampiran.values)
         files: list[discord.File] = []
         for item in lampiran:
@@ -1988,10 +1994,25 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
                     file.fp.seek(0)
                 except Exception:
                     poster_bytes = None
-                poster_ext = ext or ".png"
-                file.filename = f"poster{poster_ext}"
-                poster_name_legacy = file.filename
+                if poster_bytes is not None:
+                    poster_ext = ext or ".png"
+                    poster_index = len(files)
+                    file.filename = f"poster{poster_ext}"
             files.append(file)
+
+        if poster_bytes is not None and _normalize_poster_bytes is not None:
+            norm = _normalize_poster_bytes(poster_bytes, poster_ext)
+            if norm is not None:
+                poster_bytes = norm.data
+                poster_ext = norm.ext
+                if poster_index is not None:
+                    # Fallback legacy ikut memakai poster ternormalisasi.
+                    files[poster_index] = discord.File(
+                        io.BytesIO(norm.data), filename=f"poster{norm.ext}"
+                    )
+            else:
+                log.warning("Poster challenge %s tidak valid; kartu dibuat tanpa poster.", code)
+                poster_bytes = None
 
         attachment_url = ", ".join(item.url for item in lampiran)
         poster_path = ""

@@ -10,6 +10,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY main.py .
 COPY card_renderer.py .
+COPY poster_pipeline.py .
 COPY assets ./assets
 
 RUN useradd -u 10002 -m botuser \
