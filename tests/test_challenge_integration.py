@@ -129,16 +129,16 @@ class ChallengeIntegrationTests(unittest.TestCase):
         )
 
     def test_mode_config_values(self):
-        # 6A: CHALLENGE_CARD_MODE default attachment, accepts embed.
+        # 7B: CHALLENGE_CARD_MODE default v2, accepts attachment/embed.
         for raw, expected in [
-            ('attachment', 'attachment'), ('embed', 'embed'),
-            ('', 'attachment'), ('ATTACHMENT', 'attachment'),
-            ('EMBED', 'embed'), ('bogus', 'attachment'),
+            ('v2', 'v2'), ('attachment', 'attachment'), ('embed', 'embed'),
+            ('', 'v2'), ('V2', 'v2'), ('ATTACHMENT', 'attachment'),
+            ('EMBED', 'embed'), ('bogus', 'v2'),
         ]:
             with self.subTest(raw=raw):
-                mode = (raw or 'attachment').strip().lower()
-                if mode not in {'attachment', 'embed'}:
-                    mode = 'attachment'
+                mode = (raw or 'v2').strip().lower()
+                if mode not in {'v2', 'attachment', 'embed'}:
+                    mode = 'v2'
                 self.assertEqual(mode, expected)
 
     def test_truncation_notice(self):

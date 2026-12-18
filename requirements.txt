@@ -1,3 +1,4 @@
+# Components V2 (LayoutView/Container/MediaGallery) butuh discord.py >= 2.6.
 discord.py>=2.6,<3
 aiohttp
 tzdata

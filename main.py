@@ -138,12 +138,23 @@ REGION_LAST_SHOWN: dict[tuple[int, int, str], int] = {}
 # keras: challenge ke-51 dan seterusnya tetap boleh dibuat.
 CHALLENGE_TOTAL = 50
 CHALLENGE_CARD_IMAGE = _env_flag("CHALLENGE_CARD_IMAGE", "1")
-# TUGAS 6A - mode kartu: "attachment" (bawaan, tanpa embed) atau "embed".
+# TUGAS 7B - mode kartu: "v2" (BARU, bawaan) | "attachment" | "embed".
 # CHALLENGE_CARD_IMAGE=0 tetap memaksa tampilan legacy.
-CHALLENGE_CARD_MODE = (os.getenv("CHALLENGE_CARD_MODE") or "attachment").strip().lower()
-if CHALLENGE_CARD_MODE not in {"attachment", "embed"}:
-    CHALLENGE_CARD_MODE = "attachment"
+CHALLENGE_CARD_MODE = (os.getenv("CHALLENGE_CARD_MODE") or "v2").strip().lower()
+if CHALLENGE_CARD_MODE not in {"v2", "attachment", "embed"}:
+    CHALLENGE_CARD_MODE = "v2"
 POSTERS_DIR = BASE_DIR / "data" / "posters"
+
+# TUGAS 7B - konstanta Components V2 (label/judul disimpan di satu tempat).
+CHALLENGE_V2_TEXT_LIMIT = 4000          # discord/ui/view.py:891-898
+CHALLENGE_V2_COMPONENT_LIMIT = 40       # discord/ui/view.py:846-847
+CHALLENGE_V2_LABEL_CHALLANGES = "CHALLANGES"
+CHALLENGE_V2_LABEL_HADIAH = "HADIAH"
+CHALLENGE_V2_LABEL_DEADLINE = "DEADLINE"
+CHALLENGE_V2_JOIN_LABEL = "Join"
+CHALLENGE_V2_LEAVE_LABEL = "Keluar"
+CHALLENGE_V2_JOIN_ID = "cafe2an:challenge:join"
+CHALLENGE_V2_LEAVE_ID = "cafe2an:challenge:leave"
 
 try:
     from card_renderer import (
@@ -351,6 +362,18 @@ def init_db() -> None:
             conn.execute("ALTER TABLE challenges ADD COLUMN delivery_note TEXT NOT NULL DEFAULT ''")
         except sqlite3.OperationalError:
             pass
+
+        # TUGAS 7B - jejak peserta & penanda tata letak V2 (opsional untuk data lama).
+        try:
+            conn.execute("ALTER TABLE challenges ADD COLUMN joiners TEXT NOT NULL DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass
+        try:
+            conn.execute(
+                "ALTER TABLE challenges ADD COLUMN layout_mode TEXT NOT NULL DEFAULT 'legacy'"
+            )
+        except sqlite3.OperationalError:
+            pass
         conn.commit()
 
 
@@ -486,7 +509,7 @@ def save_challenge(guild_id: int, number: int, code: str, challenge_text: str,
                    reward_text: str, channel_id: int, message_id: int,
                    created_by: int, attachment_url: str = "", deadline: str = "",
                    poster_path: str = "", delivery_channel_id: int | None = None,
-                   delivery_note: str = "") -> bool:
+                   delivery_note: str = "", layout_mode: str = "legacy") -> bool:
     """F31 - simpan challenge yang sudah berhasil dikirim."""
     try:
         with closing(sqlite3.connect(DB_PATH)) as conn:
@@ -496,14 +519,14 @@ def save_challenge(guild_id: int, number: int, code: str, challenge_text: str,
                     guild_id, number, code, challenge_text, reward_text,
                     channel_id, message_id, created_by, attachment_url,
                     winners, timestamp, deadline, poster_path,
-                    delivery_channel_id, delivery_note
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?)
+                    delivery_channel_id, delivery_note, layout_mode
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     guild_id, number, code, challenge_text, reward_text,
                     channel_id, message_id, created_by, attachment_url,
                     datetime.now(timezone.utc).isoformat(), deadline, poster_path,
-                    delivery_channel_id, (delivery_note or ""),
+                    delivery_channel_id, (delivery_note or ""), layout_mode,
                 ),
             )
             conn.commit()
@@ -554,6 +577,77 @@ def set_challenge_winners(guild_id: int, number: int, winner_ids: list[int]) -> 
     except sqlite3.Error as e:
         log.error("Gagal menyimpan pemenang challenge %s: %s", number, e)
         return False
+
+
+# ------------------------------------------------------------------
+# TUGAS 7B - jejak peserta & pendaftaran ulang view V2 (helper database)
+# ------------------------------------------------------------------
+def _challenge_joiners_from_row(row: dict | None) -> list[int]:
+    """Baca JSON peserta; data lama tanpa kolom joiners dianggap kosong."""
+    if not row:
+        return []
+    raw = row.get("joiners") or ""
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+        return [int(x) for x in data] if isinstance(data, list) else []
+    except (ValueError, TypeError):
+        return []
+
+
+def get_challenge_row(guild_id: int, number: int) -> dict | None:
+    """Satu baris challenge untuk callback tombol V2."""
+    kolom = (
+        "guild_id", "number", "channel_id", "message_id", "challenge_text",
+        "reward_text", "deadline", "poster_path", "delivery_channel_id",
+        "delivery_note", "joiners", "layout_mode",
+    )
+    try:
+        with closing(sqlite3.connect(DB_PATH)) as conn:
+            row = conn.execute(
+                "SELECT " + ", ".join(kolom) + " FROM challenges "
+                "WHERE guild_id = ? AND number = ?",
+                (guild_id, number),
+            ).fetchone()
+        return dict(zip(kolom, row)) if row else None
+    except sqlite3.Error as e:
+        log.error("Gagal membaca challenge %s/%s: %s", guild_id, number, e)
+        return None
+
+
+def set_challenge_joiners(guild_id: int, number: int, joiners: list[int]) -> bool:
+    """Simpan daftar ID peserta; dipakai tombol Join/Keluar V2."""
+    try:
+        with closing(sqlite3.connect(DB_PATH)) as conn:
+            conn.execute(
+                "UPDATE challenges SET joiners = ? "
+                "WHERE guild_id = ? AND number = ?",
+                (json.dumps(joiners), guild_id, number),
+            )
+            conn.commit()
+        return True
+    except sqlite3.Error as e:
+        log.error("Gagal menyimpan peserta challenge %s: %s", number, e)
+        return False
+
+
+def get_v2_challenge_rows() -> list[dict]:
+    """Challenge ber-tata-letak V2 untuk didaftarkan ulang saat bot start."""
+    kolom = (
+        "guild_id", "number", "challenge_text", "reward_text", "deadline",
+        "poster_path", "delivery_channel_id", "delivery_note", "joiners",
+    )
+    try:
+        with closing(sqlite3.connect(DB_PATH)) as conn:
+            rows = conn.execute(
+                "SELECT " + ", ".join(kolom) + " FROM challenges "
+                "WHERE layout_mode = 'v2' ORDER BY guild_id, number",
+            ).fetchall()
+        return [dict(zip(kolom, row)) for row in rows]
+    except sqlite3.Error as e:
+        log.error("Gagal membaca challenge V2 untuk pendaftaran ulang: %s", e)
+        return []
 
 
 def save_bot_message(key: str, channel_id: int, message_id: int) -> None:
@@ -2012,6 +2106,256 @@ def build_challenge_followup(code: str, number: int, notices: dict | None,
     return pesan
 
 
+# ------------------------------------------------------------------
+# TUGAS 7B - Components V2 (satu pesan, tanpa content/embed)
+# ------------------------------------------------------------------
+def build_challenge_v2_texts(number: int, lomba: str, hadiah: str, deadline: str,
+                             *, status: str = "OPEN",
+                             delivery_channel_id: int | None = None,
+                             delivery_note: str | None = None) -> list[str]:
+    """Semua TextDisplay V2, urut persis sesuai spesifikasi 7B."""
+    texts = [
+        f"**✦ CHALLANGES {BOT_NAME}**\n-# {status} • {number:02d}/{CHALLENGE_TOTAL}",
+        f"**{CHALLENGE_V2_LABEL_CHALLANGES}**\n{normalize_card_text(lomba)}",
+        f"**{CHALLENGE_V2_LABEL_HADIAH}**\n{normalize_card_text(hadiah)}",
+        f"**{CHALLENGE_V2_LABEL_DEADLINE}**\n{normalize_card_text(deadline)}",
+    ]
+    delivery = build_delivery_line(delivery_channel_id, delivery_note)
+    if delivery:
+        texts.append(delivery)
+    return texts
+
+
+def challenge_v2_text_total(number: int, lomba: str, hadiah: str, deadline: str,
+                            *, status: str = "OPEN",
+                            delivery_channel_id: int | None = None,
+                            delivery_note: str | None = None) -> int:
+    """Total karakter lintas TextDisplay (batas 4000, lihat 7A)."""
+    return sum(len(t) for t in build_challenge_v2_texts(
+        number, lomba, hadiah, deadline, status=status,
+        delivery_channel_id=delivery_channel_id, delivery_note=delivery_note,
+    ))
+
+
+def validate_challenge_v2_text(number: int, lomba: str, hadiah: str,
+                               deadline: str, *,
+                               delivery_channel_id: int | None = None,
+                               delivery_note: str | None = None) -> str:
+    """Pesan error saat total teks melebihi batas; kosong bila aman."""
+    total = challenge_v2_text_total(
+        number, lomba, hadiah, deadline,
+        delivery_channel_id=delivery_channel_id, delivery_note=delivery_note,
+    )
+    if total > CHALLENGE_V2_TEXT_LIMIT:
+        return (
+            f"Total teks terlalu panjang ({total} dari maks "
+            f"{CHALLENGE_V2_TEXT_LIMIT} karakter)"
+        )
+    return ""
+
+
+def challenge_poster_name(number: int, poster_path: str = "") -> str:
+    """Nama lampiran poster V2: selalu poster-<nomor>.png (lihat 7B.2)."""
+    # poster_path dipakai untuk memuat ulang view; ekstensi aslinya tidak
+    # memengaruhi attachment:// karena lampiran V2 selalu dikirim sebagai PNG.
+    return f"poster-{number}.png"
+
+
+def _v2_poster_png(poster_bytes: bytes | None) -> bytes | None:
+    """Pastikan lampiran bernama .png benar-benar PNG; alpha tidak dibuang."""
+    if not poster_bytes:
+        return None
+    if poster_bytes[:8] == b"\x89PNG\r\n\x1a\n":
+        return poster_bytes
+    try:
+        from PIL import Image as _Image
+
+        buf = io.BytesIO()
+        with _Image.open(io.BytesIO(poster_bytes)) as img:
+            img.save(buf, format="PNG")
+        return buf.getvalue()
+    except Exception:
+        return poster_bytes
+
+
+class ChallengeJoinButton(discord.ui.Button):
+    """TUGAS 7B - tombol Join permanen pada pesan challenge V2."""
+
+    def __init__(self, guild_id: int, number: int, join_count: int = 0):
+        super().__init__(
+            label=f"{CHALLENGE_V2_JOIN_LABEL} ({join_count})",
+            style=discord.ButtonStyle.primary,
+            custom_id=f"{CHALLENGE_V2_JOIN_ID}:{guild_id}:{number}",
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        await _change_challenge_joiners(interaction, self.view, +1)
+
+
+class ChallengeLeaveButton(discord.ui.Button):
+    """TUGAS 7B - tombol Keluar permanen pada pesan challenge V2."""
+
+    def __init__(self, guild_id: int, number: int, join_count: int = 0):
+        super().__init__(
+            label=f"{CHALLENGE_V2_LEAVE_LABEL} ({join_count})",
+            style=discord.ButtonStyle.secondary,
+            custom_id=f"{CHALLENGE_V2_LEAVE_ID}:{guild_id}:{number}",
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        await _change_challenge_joiners(interaction, self.view, -1)
+
+
+def build_challenge_v2_view(number: int, lomba: str, hadiah: str, deadline: str,
+                            *, guild_id: int = 0, status: str = "OPEN",
+                            delivery_channel_id: int | None = None,
+                            delivery_note: str | None = None,
+                            poster_name: str = "", join_count: int = 0) -> discord.ui.LayoutView:
+    """Rakit LayoutView dengan urutan komponen persis 1-8 dari spesifikasi 7B."""
+    view = discord.ui.LayoutView(timeout=None)
+    container = discord.ui.Container(accent_colour=discord.Colour(CHALLENGE_EMBED_COLOR))
+    texts = build_challenge_v2_texts(
+        number, lomba, hadiah, deadline, status=status,
+        delivery_channel_id=delivery_channel_id, delivery_note=delivery_note,
+    )
+
+    # 1. judul + status
+    container.add_item(discord.ui.TextDisplay(texts[0]))
+    # 2. MediaGallery hanya bila ada poster
+    if poster_name:
+        container.add_item(
+            discord.ui.MediaGallery(
+                discord.MediaGalleryItem(f"attachment://{poster_name}")
+            )
+        )
+    # 3. separator
+    container.add_item(discord.ui.Separator())
+    # 4-6. tiga bagian teks utuh (tanpa pemotongan)
+    for text in texts[1:4]:
+        container.add_item(discord.ui.TextDisplay(text))
+    # 7. info pengiriman opsional
+    if len(texts) > 4:
+        container.add_item(discord.ui.Separator())
+        container.add_item(discord.ui.TextDisplay(texts[4]))
+    # 8. separator + ActionRow tombol
+    container.add_item(discord.ui.Separator())
+    container.add_item(discord.ui.ActionRow(
+        ChallengeJoinButton(guild_id, number, join_count),
+        ChallengeLeaveButton(guild_id, number, join_count),
+    ))
+
+    view.add_item(container)
+    view.guild_id = guild_id
+    view.number = number
+    view.poster_name = poster_name
+    view.join_count = join_count
+    view.status = status
+    return view
+
+
+async def _change_challenge_joiners(interaction: discord.Interaction,
+                                    view: discord.ui.LayoutView, delta: int) -> None:
+    """Update counter/status, bangun ulang V2, edit pesan tanpa menyentuh attachment."""
+    guild_id = getattr(view, "guild_id", None)
+    number = getattr(view, "number", None)
+    if guild_id is None or number is None:
+        await interaction.response.send_message(
+            "Tombol challenge tidak valid.", ephemeral=True
+        )
+        return
+
+    await interaction.response.defer(ephemeral=True)
+    row = get_challenge_row(guild_id, number)
+    if row is None:
+        await interaction.followup.send(
+            "Challenge ini sudah tidak ditemukan di arsip.", ephemeral=True
+        )
+        return
+
+    joiners = _challenge_joiners_from_row(row)
+    uid = interaction.user.id
+    if delta > 0:
+        if len(joiners) >= CHALLENGE_TOTAL:
+            await interaction.followup.send(
+                f"Challenge sudah penuh ({CHALLENGE_TOTAL} peserta).", ephemeral=True
+            )
+            return
+        if uid not in joiners:
+            joiners.append(uid)
+    elif uid in joiners:
+        joiners.remove(uid)
+    set_challenge_joiners(guild_id, number, joiners)
+
+    status = "FULL" if len(joiners) >= CHALLENGE_TOTAL else "OPEN"
+    new_view = build_challenge_v2_view(
+        number,
+        row.get("challenge_text") or "",
+        row.get("reward_text") or "",
+        row.get("deadline") or "",
+        guild_id=guild_id,
+        status=status,
+        delivery_channel_id=row.get("delivery_channel_id"),
+        delivery_note=row.get("delivery_note") or "",
+        poster_name=challenge_poster_name(number, row.get("poster_path") or ""),
+        join_count=len(joiners),
+    )
+    # edit(view=...) sengaja tanpa attachments/content/embed: lampiran lama tetap ada.
+    await interaction.message.edit(view=new_view)
+    kata = "bergabung" if delta > 0 else "keluar"
+    await interaction.followup.send(
+        f"Kamu {kata} challenge ini. Peserta: {len(joiners)}/{CHALLENGE_TOTAL}.",
+        ephemeral=True,
+    )
+
+
+async def send_challenge_v2(channel, *, number: int, lomba: str, hadiah: str,
+                            deadline: str, guild_id: int = 0,
+                            poster_bytes: bytes | None = None,
+                            delivery_channel_id: int | None = None,
+                            delivery_note: str | None = None):
+    """Kirim V2; bila gagal, log error lalu jatuh ke tampilan legacy."""
+    poster_name = f"poster-{number}.png"
+    png = _v2_poster_png(poster_bytes)
+    try:
+        view = build_challenge_v2_view(
+            number, lomba, hadiah, deadline,
+            guild_id=guild_id,
+            delivery_channel_id=delivery_channel_id,
+            delivery_note=delivery_note,
+            poster_name=poster_name if png else "",
+        )
+        files = (
+            [discord.File(io.BytesIO(png), filename=poster_name)] if png else []
+        )
+        posted = await channel.send(
+            content=None,
+            embed=None,
+            files=files,
+            view=view,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        return posted, view, "v2"
+    except (discord.HTTPException, AttributeError, TypeError, ValueError) as e:
+        log.error(
+            "Pengiriman challenge V2 %s gagal (%s: %s); jatuh ke tampilan legacy.",
+            number, type(e).__name__, e, exc_info=True,
+        )
+        embed = build_challenge_embed(
+            number, lomba, hadiah, deadline,
+            poster_name=poster_name if png else "",
+        )
+        files = (
+            [discord.File(io.BytesIO(png), filename=poster_name)] if png else []
+        )
+        posted = await channel.send(
+            content=None,
+            embed=embed,
+            files=files,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        return posted, None, "legacy"
+
+
 class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
     """F31 — pop-up isi challenge; lampiran jadi FileUpload di dalam modal."""
 
@@ -2073,6 +2417,17 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
         nomor = next_challenge_number(guild.id)
         code = challenge_code(nomor)
 
+        # TUGAS 7B - V2 tidak memotong teks; tolak submit bila total > 4000.
+        if CHALLENGE_CARD_MODE == "v2" and CHALLENGE_CARD_IMAGE:
+            terlalu_panjang = validate_challenge_v2_text(
+                nomor, challenge_text, reward_text, deadline,
+                delivery_channel_id=self.delivery_channel_id,
+                delivery_note=self.delivery_note,
+            )
+            if terlalu_panjang:
+                await interaction.followup.send(terlalu_panjang, ephemeral=True)
+                return
+
         poster_bytes: bytes | None = None
         poster_ext = ".png"
         poster_index: int | None = None
@@ -2115,11 +2470,15 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
         attachment_url = ", ".join(item.url for item in lampiran)
         poster_path = ""
 
-        use_image = CHALLENGE_CARD_IMAGE and _render_card is not None and CardData is not None
+        # CHALLENGE_CARD_IMAGE=0 memaksa legacy; V2 tidak memakai card_renderer.
+        active_mode = CHALLENGE_CARD_MODE if CHALLENGE_CARD_IMAGE else "legacy"
+        use_image = (
+            active_mode in {"attachment", "embed"}
+            and _render_card is not None and CardData is not None
+        )
         render_failed = False
         card_png: bytes | None = None
         notices: dict[str, dict] = {}
-        active_mode = CHALLENGE_CARD_MODE  # "attachment" | "embed"
         card_name = f"challenge-{nomor}.png"
 
         if use_image:
@@ -2147,8 +2506,32 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
                     poster_path = ""
                     log.warning("Gagal menyimpan poster lokal challenge %s", code, exc_info=True)
 
-        send_content: str | None = None
-        send_embed: discord.Embed | None = None
+        posted = None
+        if active_mode == "v2":
+            # Satu pesan Components V2; fallback legacy ada di send_challenge_v2.
+            try:
+                posted, _v2_view, active_mode = await send_challenge_v2(
+                    channel,
+                    number=nomor,
+                    lomba=challenge_text,
+                    hadiah=reward_text,
+                    deadline=deadline,
+                    guild_id=guild.id,
+                    poster_bytes=poster_bytes,
+                    delivery_channel_id=self.delivery_channel_id,
+                    delivery_note=self.delivery_note,
+                )
+            except (discord.Forbidden, discord.HTTPException) as e:
+                log.error("Gagal mengirim challenge %s: %s", code, e)
+                await interaction.followup.send(
+                    "Challenge gagal dikirim. Cek izin bot (View/Send/Attach Files) di channel ini.",
+                    ephemeral=True,
+                )
+                return
+
+        if active_mode != "v2":
+            send_content: str | None = None
+            send_embed: discord.Embed | None = None
         if use_image and card_png and not render_failed:
             send_files = [discord.File(io.BytesIO(card_png), filename=card_name)]
             # Pertahankan lampiran non-gambar asli (jika ada) agar tidak hilang.
@@ -2180,20 +2563,21 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
             send_content = None
             send_files = files
 
-        try:
-            posted = await channel.send(
-                content=send_content,
-                embed=send_embed,
-                files=send_files,
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
-        except (discord.Forbidden, discord.HTTPException) as e:
-            log.error("Gagal mengirim challenge %s: %s", code, e)
-            await interaction.followup.send(
-                "Challenge gagal dikirim. Cek izin bot (View/Send/Attach Files) di channel ini.",
-                ephemeral=True,
-            )
-            return
+        if posted is None:
+            try:
+                posted = await channel.send(
+                    content=send_content,
+                    embed=send_embed,
+                    files=send_files,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+            except (discord.Forbidden, discord.HTTPException) as e:
+                log.error("Gagal mengirim challenge %s: %s", code, e)
+                await interaction.followup.send(
+                    "Challenge gagal dikirim. Cek izin bot (View/Send/Attach Files) di channel ini.",
+                    ephemeral=True,
+                )
+                return
 
         save_challenge(
             guild_id=guild.id,
@@ -2209,6 +2593,7 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
             poster_path=poster_path,
             delivery_channel_id=self.delivery_channel_id,
             delivery_note=self.delivery_note,
+            layout_mode=active_mode,
         )
         await interaction.followup.send(
             build_challenge_followup(
@@ -3138,6 +3523,24 @@ class SimpulBot(commands.Bot):
 
         # Tombol onboarding tetap aktif setelah bot restart
         self.add_view(PersistentOnboardingLayout())
+
+        # TUGAS 7B - daftar ulang tombol Join/Keluar pada challenge V2 lama.
+        for row in get_v2_challenge_rows():
+            number = int(row["number"])
+            joiners = _challenge_joiners_from_row(row)
+            status = "FULL" if len(joiners) >= CHALLENGE_TOTAL else "OPEN"
+            self.add_view(build_challenge_v2_view(
+                number,
+                row.get("challenge_text") or "",
+                row.get("reward_text") or "",
+                row.get("deadline") or "",
+                guild_id=int(row["guild_id"]),
+                status=status,
+                delivery_channel_id=row.get("delivery_channel_id"),
+                delivery_note=row.get("delivery_note") or "",
+                poster_name=challenge_poster_name(number, row.get("poster_path") or ""),
+                join_count=len(joiners),
+            ))
 
         # Daftarkan command ke guild CAFE2_AN lalu sinkronisasi.
         self.tree.copy_global_to(guild=GUILD_OBJECT)
