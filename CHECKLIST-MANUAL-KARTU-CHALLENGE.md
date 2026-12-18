@@ -1,54 +1,88 @@
-# Checklist Manual - Kartu Challenge PNG (CAFE2_AN)
+# Checklist Manual - Kartu Challenge (CAFE2_AN)
 
-Checklist ini diperbarui untuk status 6A/6B (6C). Cek otomatis sudah lulus (`53 tests OK`, `py_compile OK`); item di bawah untuk verifikasi manual owner di Discord / pratinjau visual.
+Checklist ini diperbarui untuk **TAHAP 7C** (tata letak bawaan Components V2). Cek otomatis terakhir: `67 tests OK`, `py_compile OK`. Item di bawah untuk verifikasi manual owner di Discord asli; saya tidak bisa melihat gambar, jadi mohon langsung dicentang dan dilaporkan (termasuk ukuran poster).
 
-## A. Pratinjau statis 6A (Pillow, folder `preview/`)
+## A. Buat challenge BARU dengan tata letak V2
 
-Preview 6A ada per skenario x profil (`embed` 400px, `attachment` 550px) x latar (`_1x.png` = skala 1x di `#2B2D31`, `_on_dark.png` = komposit latar gelap). Skenario utama 6A: `kasus_ramai` dan `kasus_pendek` (plus skenario lama).
+Perintah: `/challange` (admin), isi modal seperti biasa. **Jangan edit/hapus pesan challenge lama** — pesan lama berformat embed harus tetap tidak berubah dan tombol lamanya tetap bekerja.
 
-- [ ] `kasus_ramai_embed_1x.png` (400x300) dan `kasus_ramai_attachment_1x.png` (550x340): poster tetap terbaca (tidak "gepeng"/kecil), teks utama masih terbaca; tidak ada ruang kosong besar yang tidak perlu.
-- [ ] `kasus_pendek_embed_1x.png` dan `kasus_pendek_attachment_1x.png`: layout proporsional (poster tidak mendominasi berlebihan), tinggi kartu wajar.
-- [ ] Untuk semua preview `_on_dark.png`: kartu transparan menempel rapi di latar gelap (tidak ada panel/kotak putih/hitam mengelilingi kartu).
-- [ ] Poster alpha/transparan (`poster_transparan_*_1x.png`) tetap transparan (bukan kotak-kotak hitam / latar putih).
-- [ ] Label `CHALLANGES` / `HADIAH` / `DEADLINE` terbaca; divider diamond oranye terlihat; teks tidak tumpang tindih.
-- [ ] `tanpa_poster_*`: blok poster hilang total, tidak ada ruang kosong besar di atas.
-- [ ] `sangat_panjang_*`: bila ada pemotongan, elipsis `.` muncul dan hanya pada kasus yang memang kepanjangan (cek metrik 6A: `kasus_ramai`/`kasus_pendek` tidak truncated).
-- [ ] Tidak ada kotak tofu/glyph aneh yang mengganggu untuk karakter umum; emoji yang tidak didukung memang dibuang (bukan digambar kotak).
+- [ ] Challenge baru terkirim sebagai **SATU pesan**: tanpa `content` dan tanpa embed.
+- [ ] Pesan berupa **kotak berlatar panel dengan garis aksen beige di sisi kiri** (`#ECDCC8`).
+- [ ] Urutan isi dari atas ke bawah persis:
+  1. Judul tebal `**✦ CHALLANGES CAFE2_AN**` + baris kecil `-# OPEN • NN/50`.
+  2. Poster di atas (hanya bila ada poster).
+  3. Garis pemisah.
+  4. `**CHALLANGES**` + isi lomba.
+  5. `**HADIAH**` + isi hadiah.
+  6. `**DEADLINE**` + isi deadline.
+  7. (Bila `kirim_ke`/`catatan_kirim` diisi) garis pemisah + `-# Kirim di: ...`.
+  8. Garis pemisah + baris tombol.
+- [ ] Ejaan judul tetap `CHALLANGES` (bukan `CHALLENGES`); label `HADIAH`, `DEADLINE` persis.
+- [ ] Tidak ada teks ganda: tidak ada salinan isi di `content` maupun embed.
 
-## B. Mode pengiriman 6A (Discord manual / owner)
+## B. Poster PNG transparan
 
-- [ ] Default `CHALLENGE_CARD_MODE=attachment` (atau env tidak diset): pesan challenge terkirim **tanpa embed**, berisi teks native + **1 lampiran PNG** `challenge-<nomor>.png` (profil 550x340). Tidak ada kartu kedua.
-- [ ] Isi content native default (tanpa delivery): baris 1 `**✦ CHALLANGES CAFE2_AN**`, baris 2 `-# OPEN • NN/50`.
-- [ ] `CHALLENGE_CARD_MODE=embed`: pesan pakai **1 embed** + gambar kartu (set image), **tanpa** lampiran kartu PNG kedua. Judul/description/status tetap benar.
-- [ ] `CHALLENGE_CARD_IMAGE=0`: fallback ke embed legacy lama (field LOMBA/HADIAH/DEADLINE + poster lama) tanpa error/crash.
-- [ ] Render gagal (simulasi): bot tidak crash; fallback ke legacy embed.
-- [ ] Tombol/komponen bawah kartu (jika ada di deploy) tetap berfungsi; `/challange-menang` tetap berfungsi.
+- [ ] Poster dengan alpha (transparan) tampil **di atas latar panel**, bukan kotak hitam, bukan latar putih.
+- [ ] Poster tidak terpotong/terpenggal; seluruh gambar masih terlihat.
+- [ ] Bila tanpa poster sama sekali: tidak ada MediaGallery / ruang kosong di atas teks.
+- [ ] **Ukur ukuran poster yang tampil di Discord** (lebar × tinggi, dalam px): `__________ × __________ px`. Mohon laporkan angkanya.
+- [ ] Bandingkan dengan kartu gambar lama (embed ≈400×300, lampiran ≈550×350): poster V2 tampil lebih besar/tidak mengecil.
 
-## C. Info pengiriman native 6B (Discord manual / owner)
+## C. Isi ramai (teks panjang)
 
-Perintah: `/challange` (admin) dengan opsi opsional `kirim_ke` (channel) dan `catatan_kirim` (maks 100 char, 1 baris). **Tidak ada command edit challenge** di repo.
+Buat challenge dengan isi lebih kurang: lomba **6 baris**, hadiah **5 baris**, deadline **3 baris**.
 
-- [ ] Cuma `kirim_ke` diisi: baris delivery muncul sebagai `-# Kirim di: <#channel>` (mention channel valid, tampil native).
-- [ ] Cuma `catatan_kirim` diisi: baris delivery muncul sebagai `-# Kirim di: {catatan}`.
-- [ ] `kirim_ke` + `catatan_kirim` diisi: `-# Kirim di: <#channel> • {catatan}`.
-- [ ] Tanpa `kirim_ke` dan tanpa `catatan_kirim`: **tidak ada** baris `Kirim di:` sama sekali (format lama tetap).
-- [ ] Mode attachment: baris delivery jadi **baris ke-3** content (setelah judul + status).
-- [ ] Mode embed: baris delivery jadi **baris ke-2** description (setelah baris status).
-- [ ] Catatan mengandung `@everyone` / mention: **tidak ada ping massal** (pesan dikirim dengan `allowed_mentions` none).
-- [ ] `catatan_kirim` > 100 char / mengandung newline: dipotong/dirapikan aman (1 baris, max 100).
-- [ ] Data challenge lama (tanpa kolom delivery) tetap tampil normal; tidak ada baris delivery kosong/aneh.
-- [ ] Counter/status (jika nanti ada jalur edit): konten/status berubah tapi baris delivery tetap ikut (dicakup test builder; belum ada jalur edit di repo).
+- [ ] Ke-6 baris lomba, ke-5 baris hadiah, dan ke-3 baris deadline **muncul utuh**.
+- [ ] Tidak ada elipsis `…`, tidak ada pemotongan, tidak ada baris yang menghilang.
+- [ ] Ukuran font teks **tidak mengecil** dibanding challenge pendek (tidak ada "step terkecil" seperti pada kartu PNG).
+- [ ] Baris baru dari modal tetap jadi baris baru (bukan literal `\n`).
+- [ ] Teks tidak tumpang tindih dengan poster, garis pemisah, atau tombol.
+- [ ] Bila total teks sengaja dibuat >4000 karakter: submit ditolak dengan pesan ephemeral `Total teks terlalu panjang (X dari maks 4000 karakter)` dan **tidak ada challenge yang dibuat**.
 
-## D. Penyimpanan / kompatibilitas
+## D. Info pengiriman (`kirim_ke` / `catatan_kirim`)
 
-- [ ] Poster disimpan lokal di `data/posters/<nomor><ext>` dan `poster_path` terisi di DB.
-- [ ] Kolom `delivery_channel_id` / `delivery_note` tersimpan di DB (opsional, boleh kosong/NULL).
-- [ ] Lampiran non-gambar asli (jika ada) tetap ikut terkirim bersama kartu.
-- [ ] Pesan challenge lama tidak berubah otomatis.
+- [ ] Isi `kirim_ke` dengan channel sungguhan: tampil sebagai `-# Kirim di: <#channel>` dan **mention bisa diklik** (membuka channel).
+- [ ] Isi `catatan_kirim = @everyone`: **tidak ada notifikasi/@everyone ping** sama sekali; teks hanya tampil sebagai catatan biasa.
+- [ ] `kirim_ke` + catatan keduanya diisi: dipisah ` • `; bagian yang kosong hilang beserta pemisahnya.
+- [ ] Tanpa keduanya: tidak ada baris `Kirim di:` sama sekali.
+- [ ] `catatan_kirim` >100 karakter / mengandung newline: tetap 1 baris, maks 100 karakter.
 
-## E. Batasan yang diketahui (bukan bug 6A/6B)
+## E. Tombol Join/Keluar dan counter
 
-- [ ] Tidak ada alur join/leave/counter peserta challenge.
-- [ ] Tidak ada admin-edit pesan challenge (counter/status edit belum ada di repo).
-- [ ] Tema terang: teks krem bisa kurang kontras (batasan desain yang diketahui).
-- [ ] `data/cafe2an.db` nyata tidak ada di worktree lokal pengujian ini; verifikasi data lama nyata dilakukan manual oleh owner.
+- [ ] Tombol `Join (0)` dan `Keluar (0)` tampil di baris bawah panel, custom_id tidak berubah antar update.
+- [ ] Klik `Join` beberapa kali (oleh beberapa akun): angka pada label tombol **bertambah** (`Join (1)`, `Join (2)`, ...).
+- [ ] Klik `Keluar`: angka **berkurang**; klik berulang tidak menghapus/menambah dua kali.
+- [ ] Setiap kali counter berubah: **poster dan seluruh teks tetap ada**, tidak hilang, tidak berubah ukuran.
+- [ ] Saat peserta mencapai 50: status berubah menjadi `FULL`; Join berikutnya ditolak dengan pesan ephemeral, bot tidak error.
+- [ ] Balasan ephemeral setelah klik hanya terlihat oleh yang menekan.
+
+## F. Restart bot
+
+- [ ] Restart bot tanpa menghapus pesan challenge V2.
+- [ ] Tombol `Join`/`Keluar` pada challenge V2 yang **sudah ada** tetap merespons dan counter masih benar (view didaftarkan ulang dari arsip DB).
+- [ ] Challenge lama berformat embed tidak berubah dan tidak ikut mendapat tombol V2.
+
+## G. Tema terang & HP
+
+- [ ] Discord **tema terang**: teks di dalam panel tetap terbaca (kontras cukup, garis beige masih terlihat).
+- [ ] Discord **tema gelap**: teks tetap terbaca seperti sebelumnya.
+- [ ] **HP / mobile**: panel, poster, tiga bagian teks, dan dua tombol tidak terpotong; tombol masih bisa diketuk.
+- [ ] Layar sempit: baris panjang membungkus rapi, tidak menimpa tombol.
+
+## H. Mode lama (tetap tersedia, bukan bawaan)
+
+- [ ] `CHALLENGE_CARD_MODE=attachment`: pesan tanpa embed dengan content `**✦ CHALLANGES CAFE2_AN**` / `-# OPEN • NN/50` + 1 lampiran kartu PNG (perilaku 6A).
+- [ ] `CHALLENGE_CARD_MODE=embed`: 1 embed + gambar kartu, tanpa lampiran kartu kedua.
+- [ ] `CHALLENGE_CARD_IMAGE=0`: paksa embed legacy; bot tidak crash.
+- [ ] Simulasi kegagalan pengiriman V2: error dicatat, bot tetap hidup, pesan jatuh ke tampilan legacy.
+- [ ] Tidak ada command edit challenge di repo; `kirim_ke`/`catatan_kirim` hanya bisa diisi saat membuat challenge.
+
+## I. Catatan pengukuran untuk laporan
+
+Mohon isi dan kirim kembali:
+
+- Ukuran poster tampil (V2): `__________ × __________ px`
+- Ukuran font teks ramai vs pendek: `sama / lebih kecil / lebih besar`
+- Tema terang terbaca: `YA / TIDAK` · Mobile terbaca: `YA / TIDAK`
+- Tombol setelah restart bekerja: `YA / TIDAK`
+- `@everyone` memicu notifikasi: `YA / TIDAK`
