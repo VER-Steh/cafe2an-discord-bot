@@ -138,8 +138,11 @@ REGION_LAST_SHOWN: dict[tuple[int, int, str], int] = {}
 # keras: challenge ke-51 dan seterusnya tetap boleh dibuat.
 CHALLENGE_TOTAL = 50
 CHALLENGE_CARD_IMAGE = _env_flag("CHALLENGE_CARD_IMAGE", "1")
-# TUGAS 5C — lampiran kartu ukuran penuh (profil 520) di samping embed 400.
-CHALLENGE_CARD_ATTACHMENT = _env_flag("CHALLENGE_CARD_ATTACHMENT", "1")
+# TUGAS 6A - mode kartu: "attachment" (bawaan, tanpa embed) atau "embed".
+# CHALLENGE_CARD_IMAGE=0 tetap memaksa tampilan legacy.
+CHALLENGE_CARD_MODE = (os.getenv("CHALLENGE_CARD_MODE") or "attachment").strip().lower()
+if CHALLENGE_CARD_MODE not in {"attachment", "embed"}:
+    CHALLENGE_CARD_MODE = "attachment"
 POSTERS_DIR = BASE_DIR / "data" / "posters"
 
 try:
@@ -1921,11 +1924,16 @@ def build_challenge_embed(number: int, challenge_text: str, reward_text: str,
     return embed
 
 
+def build_challenge_content(number: int, status: str = "OPEN") -> str:
+    """Baris native untuk mode attachment (tanpa embed)."""
+    return f"**\u2726 CHALLANGES CAFE2_AN**\n-# {status} \u2022 {number:02d}/{CHALLENGE_TOTAL}"
+
+
 def build_challenge_image_embed(number: int, image_name: str) -> discord.Embed:
-    """Kartu challange mode gambar: judul/status sama, konten dari PNG attachment."""
+    """Kartu challange mode embed: judul/status sama, konten dari PNG attachment."""
     embed = discord.Embed(
-        title="✦ CHALLANGES CAFE2_AN",
-        description=f"-# OPEN • {number:02d}/{CHALLENGE_TOTAL}",
+        title="\u2726 CHALLANGES CAFE2_AN",
+        description=f"-# OPEN \u2022 {number:02d}/{CHALLENGE_TOTAL}",
         color=CHALLENGE_EMBED_COLOR,
     )
     embed.set_image(url=f"attachment://{image_name}")
@@ -1933,7 +1941,7 @@ def build_challenge_image_embed(number: int, image_name: str) -> discord.Embed:
 
 
 def _format_truncation_notice(truncated: dict | None) -> str:
-    """Notifikasi admin untuk baris/tinggi yang dipangkas renderer 5B."""
+    """Notifikasi admin untuk baris/tinggi yang dipangkas renderer."""
     if not truncated:
         return ""
     nama = {"lomba": "LOMBA", "hadiah": "HADIAH", "deadline": "DEADLINE", "height": "TINGGI"}
@@ -1944,20 +1952,12 @@ def _format_truncation_notice(truncated: dict | None) -> str:
 
 
 def build_challenge_followup(code: str, number: int, notices: dict | None,
-                             attachment_mode: bool) -> str:
-    """Balasan ephemeral: sukses + notifikasi truncasi + info lampiran."""
+                             mode: str = "attachment") -> str:
+    """Balasan ephemeral: sukses + notifikasi truncasi mode aktif."""
     pesan = f"Challenge **{code}** berhasil dikirim."
-    tambahan = []
-    for profile, label in (("embed", "Kartu"), ("attachment", "Lampiran")):
-        notice = _format_truncation_notice((notices or {}).get(profile))
-        if notice:
-            tambahan.append(f"{label}: {notice}")
-    if attachment_mode:
-        tambahan.append(
-            f"Lampiran ukuran penuh: `challenge-{number}-lampiran.png`."
-        )
-    if tambahan:
-        pesan += "\n" + "\n".join(tambahan)
+    notice = _format_truncation_notice((notices or {}).get(mode))
+    if notice:
+        pesan += "\n" + notice
     return pesan
 
 
@@ -2064,10 +2064,9 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
         use_image = CHALLENGE_CARD_IMAGE and _render_card is not None and CardData is not None
         render_failed = False
         card_png: bytes | None = None
-        attachment_png: bytes | None = None
         notices: dict[str, dict] = {}
+        active_mode = CHALLENGE_CARD_MODE  # "attachment" | "embed"
         card_name = f"challenge-{nomor}.png"
-        lampiran_name = f"challenge-{nomor}-lampiran.png"
 
         if use_image:
             try:
@@ -2077,15 +2076,9 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
                     deadline=deadline,
                     poster=poster_bytes,
                 )
-                embed_result = await asyncio.to_thread(_render_card, card_data)
-                card_png = embed_result.png
-                notices["embed"] = embed_result.truncated
-                if CHALLENGE_CARD_ATTACHMENT:
-                    attachment_result = await asyncio.to_thread(
-                        _render_card, card_data, profile="attachment"
-                    )
-                    attachment_png = attachment_result.png
-                    notices["attachment"] = attachment_result.truncated
+                result = await asyncio.to_thread(_render_card, card_data, profile=active_mode)
+                card_png = result.png
+                notices[active_mode] = result.truncated
             except Exception:
                 render_failed = True
                 log.error("Gagal render kartu challenge %s", code, exc_info=True)
@@ -2100,26 +2093,32 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
                     poster_path = ""
                     log.warning("Gagal menyimpan poster lokal challenge %s", code, exc_info=True)
 
+        send_content: str | None = None
+        send_embed: discord.Embed | None = None
         if use_image and card_png and not render_failed:
-            embed = build_challenge_image_embed(nomor, card_name)
             send_files = [discord.File(io.BytesIO(card_png), filename=card_name)]
-            if attachment_png:
-                send_files.append(
-                    discord.File(io.BytesIO(attachment_png), filename=lampiran_name)
-                )
             # Pertahankan lampiran non-gambar asli (jika ada) agar tidak hilang.
             for f in files:
                 ext = Path(f.filename or "").suffix.lower()
                 if ext not in EKSTENSI_GAMBAR_EMBED:
                     send_files.append(f)
+            if active_mode == "attachment":
+                # Mode bawaan: tanpa embed, kartu sebagai lampiran biasa.
+                send_content = build_challenge_content(nomor)
+                send_embed = None
+            else:
+                # Mode embed: satu embed + satu gambar kartu, tanpa lampiran kartu kedua.
+                send_content = None
+                send_embed = build_challenge_image_embed(nomor, card_name)
         else:
             # legacy fallback (or toggle off / render failed)
             poster_name_legacy = next((f.filename for f in files if (Path(f.filename or '').suffix.lower() in EKSTENSI_GAMBAR_EMBED)), "")
-            embed = build_challenge_embed(nomor, challenge_text, reward_text, deadline, poster_name=poster_name_legacy)
+            send_embed = build_challenge_embed(nomor, challenge_text, reward_text, deadline, poster_name=poster_name_legacy)
+            send_content = None
             send_files = files
 
         try:
-            posted = await channel.send(embed=embed, files=send_files)
+            posted = await channel.send(content=send_content, embed=send_embed, files=send_files)
         except (discord.Forbidden, discord.HTTPException) as e:
             log.error("Gagal mengirim challenge %s: %s", code, e)
             await interaction.followup.send(
@@ -2146,7 +2145,7 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
                 code,
                 nomor,
                 {} if (not use_image or render_failed) else notices,
-                attachment_png is not None,
+                active_mode,
             ),
             ephemeral=True,
         )

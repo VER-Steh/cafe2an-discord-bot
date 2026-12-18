@@ -1,7 +1,7 @@
 # PROGRES KARTU CHALLENGE
 
 Repo: https://github.com/VER-Steh/cafe2an-discord-bot (file utama: `main.py`, bukan `bot_komunitas.py`)
-Worktree kerja: C:\Users\Lenovo\AppData\Local\Temp\opencode\cafe2an-card-render (HEAD 8f3fa22)
+Worktree kerja: C:\Users\Lenovo\AppData\Local\Temp\opencode\cafe2an-card-render (HEAD c548c5c)
 
 ## Status tugas
 
@@ -13,9 +13,12 @@ Worktree kerja: C:\Users\Lenovo\AppData\Local\Temp\opencode\cafe2an-card-render 
 | 3 - Pratinjau dan checklist | SELESAI | 3 PNG di `preview/` + `CHECKLIST-MANUAL-KARTU-CHALLENGE.md`. |
 | 4A - Revisi card_renderer.py | SELESAI | 13 tes renderer + 19 tes semua lulus; 8 preview baru di `preview/`; static font Montserrat-Bold + OpenSans-Regular ditambahkan. Tidak ada perubahan `main.py`. |
 | 4B - Jalur poster dan integrasi | SELESAI | `poster_pipeline.py` + integrasi di `main.py` + Dockerfile. 6 tes baru; seluruh tes 25 OK; py_compile OK. Tidak ada commit. |
-| 5A - Kesetiaan input + teks embed | LANGKAH 1B + 2A SELESAI | `scripts/diagnose_text.py` dibuat; DB nyata tidak ada di mesin ini. `card_text.py` dipakai di on_submit, `_clean_text`, dan `_potong_field`. Deadline jadi `paragraph`. Judul embed tanpa counter, status hanya di description. 8 tes baru; seluruh tes 33 OK; py_compile OK. Tidak ada commit. |
-| 5B - Renderer adaptif | SELESAI | `CARD_PROFILES`, geometry 400/520, lima langkah font A–E, font OpenSans-Medium, OUTPUT_SCALE=3, mode poster cover/contain/alpha-contain, `truncated` terlapor. 14 tes renderer + 34 tes semua OK; py_compile OK; 6 skenario preview. Tidak ada commit. |
-| 5C - Notifikasi + mode lampiran | SELESAI | `CHALLENGE_CARD_ATTACHMENT`, kartu lampiran profil 520 (`challenge-NN-lampiran.png`), notifikasi truncasi di follow-up ephemeral. 4 tes integrasi baru; seluruh tes 38 OK; py_compile OK. Siap commit. |
+| 5A - Kesetiaan input + teks embed | SELESAI | `card_text.py` normalisasi; deadline modal `paragraph`; judul `✦ CHALLANGES CAFE2_AN`; counter hanya di description. 33 tes OK. Commit `c548c5c`. |
+| 5B - Renderer adaptif | SELESAI | Profil embed/attachment adaptif (5A-5C lama), 5 langkah font A-E, OpenSans-Medium, OUTPUT_SCALE=3, poster cover/contain/alpha-contain, truncation terlapor. 34 tes OK. Commit `c548c5c`. |
+| 5C - Notifikasi + mode lampiran | SELESAI | Lampiran profil 520 + notifikasi truncasi ephemeral (superseded oleh 6A). 38 tes OK. Commit `c548c5c`. |
+| 6A - Perbaikan renderer dan mode | SEDANG DIKERJAKAN | Profil embed 400x300 / attachment 550x340, POSTER_MIN tegak, glyph-missing dibuang, mode `CHALLENGE_CARD_MODE` (default attachment), preview baru. |
+| 6B - Info pengiriman native | BELUM | Menunggu setelah 6A. |
+| 6C - Checklist manual | BELUM | Menunggu setelah 6B. |
 
 ## Catatan penting (dari Tugas 0)
 - File target prompt adalah `bot_komunitas.py`, tetapi repo ini memakai `main.py` (single-file). Tidak ada `bot_komunitas.py`.
@@ -35,6 +38,8 @@ Worktree kerja: C:\Users\Lenovo\AppData\Local\Temp\opencode\cafe2an-card-render 
 - 2026-12-16: Tugas 5A LANGKAH 1B + 2A selesai. Diagnosis: `data/cafe2an.db` tidak ada di worktree (hanya `.gitkeep`), jadi 1c/1e/1f dijawab dari kode; tidak ada karakter non-ASCII nyata yang bisa diukur untuk LANGKAH 1d. `card_text.py` menormalkan CRLF/CR, literal `\n`, spasi tepi baris, maksimal 2 baris kosong; dipakai di `on_submit`, `card_renderer._clean_text`, dan `_potong_field`. Deadline modal `paragraph` (max_length 120 tetap). Kedua builder embed memakai title `✦ CHALLANGES CAFE2_AN` dan description `-# OPEN • NN/50`. Dockerfile menyalin modul baru. Tes baru 8 OK; seluruh tes 33 OK; py_compile OK. Tidak ada commit.
 - 2026-12-16: Tugas 5B selesai. `card_renderer.py` memakai `CARD_PROFILES` (`embed` 400/300, `attachment` 520/400 untuk 5C), `geometry_for_width` (400 → `192/168/236/160/392`; 520 → `250/226/294/222/512`), langkah font A–E, `OpenSans-Medium.ttf`, `OUTPUT_SCALE=3`/`RENDER_SCALE=6` (bisa 2/3/4 lewat `CHALLENGE_CARD_SCALE`), warna baru, label `CHALLANGES`, dan poster cover/contain/alpha-contain. `_wrap_text` tidak lagi memotong tetap; kalau langkah E masih meluap, baris dipangkas dengan `…` dan dicatat di `RenderResult.truncated`/`layout.truncated`. Tes renderer ditulis ulang jadi 14 tes; seluruh tes 34 OK; py_compile OK. Enam preview: `demo`, `tanpa_poster`, `poster_transparan`, `ramai`, `sangat_panjang`, `contoh_user`. Tidak ada commit.
 - 2026-12-16: Tugas 5C selesai. `main.py` memakai `_env_flag`, `CHALLENGE_CARD_ATTACHMENT` (default aktif), merender kartu kedua dengan profil `attachment` sebagai `challenge-NN-lampiran.png`, dan mengirim follow-up ephemeral berisi notifikasi pemotongan (`LOMBA`/`HADIAH`/`DEADLINE`/`TINGGI`) untuk kartu maupun lampiran. Embed tetap memakai kartu profil `embed`; lampiran non-gambar tetap ikut. `.env.example` ditambah tiga nama key kartu. Tes integrasi baru 4; seluruh tes 38 OK; py_compile OK. Siap commit sesuai permintaan owner.
+
+- 2026-12-16: Tugas 6A selesai. card_renderer.py: profil ttachment 550x340 (ganti 520x400), POSTER_MIN=round(0.20*W) (400->80, 550->110), pemilihan langkah font menolak langkah yang menyisakan ruang poster < POSTER_MIN, build memaksa poster_h >= POSTER_MIN (truncate baris terbanyak dulu bila perlu). Penyebab bug ~55px: kode lama menerima langkah bila height<=MAX_H saja dan menghitung poster_h = min(ideal, max_h-non_poster) tanpa floor POSTER_MIN; saat non_poster besar, poster terjepit ke 55px tapi total masih <=300 sehingga lolos seleksi. Glyph-missing: _clean_text membuang char yang mask-nya sama dengan U+FFFF (perbandingan bytes/getbbox), log logger.info, dan menghapus spasi tepat setelah # bila ada glyph-missing di wilayah itu. main.py: CHALLENGE_CARD_MODE default ttachment (content native, tanpa embed, 1 PNG challenge-<id>.png profil attachment) / mbed (1 embed+set_image profil embed, tanpa kartu kedua); CHALLENGE_CARD_IMAGE=0 tetap legacy; counter/edit konten tidak dirender ulang (helper content tersedia). .env.example ganti ke CHALLENGE_CARD_MODE. Tes: 47 OK. Preview: 8 skenario x 2 profil (*_embed/*_attachment _on_dark/_1x) + cetak metrik. kasus_ramai embed: step D poster_h=92 height=300 truncated False. kasus_ramai attachment: step C poster_h=114 height=340 truncated False. kasus_pendek attachment: step A truncated False.
 
 ## Checklist uji manual (TUGAS 4B)
 

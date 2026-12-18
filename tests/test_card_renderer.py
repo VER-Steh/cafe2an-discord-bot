@@ -4,7 +4,7 @@ import unittest
 from io import BytesIO
 from unittest.mock import patch
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 import card_renderer as cr
 from card_renderer import (
@@ -86,14 +86,17 @@ class TestCardRenderer5B(unittest.TestCase):
              g400["RIGHT_X"], g400["RIGHT_W"], g400["DEADLINE_W"]),
             (4, 168, 192, 236, 160, 392),
         )
-        g520 = geometry_for_width(520)
+        g550 = geometry_for_width(550)
         self.assertEqual(
-            (g520["LEFT_X"], g520["LEFT_W"], g520["CENTER_X"],
-             g520["RIGHT_X"], g520["RIGHT_W"], g520["DEADLINE_W"]),
-            (4, 226, 250, 294, 222, 512),
+            (g550["LEFT_X"], g550["LEFT_W"], g550["CENTER_X"],
+             g550["RIGHT_X"], g550["RIGHT_W"], g550["DEADLINE_W"]),
+            (4, 240, 264, 308, 238, 542),
         )
-        self.assertEqual(g400["POSTER_MIN"], 72)
+        # 6A: POSTER_MIN = round(0.20 * W)
+        self.assertEqual(g400["POSTER_MIN"], 80)
+        self.assertEqual(g550["POSTER_MIN"], 110)
         self.assertEqual(g400["POSTER_MAX"], 170)
+        self.assertEqual(g550["POSTER_MAX"], 234)
 
         L = self._render().layout
         self.assertEqual(L.left_x, 4)
@@ -289,6 +292,144 @@ class TestCardRenderer5B(unittest.TestCase):
         self.assertEqual(img.mode, "RGBA")
         self.assertEqual(img.width, W * OUTPUT_SCALE)
 
+
+
+class TestCardRenderer6A(unittest.TestCase):
+    def _poster_ramai(self):
+        # 6A: opak sintetis 1200x390 #3A3A3A + persegi panjang #E8DCC8 di tengah
+        img = Image.new('RGB', (1200, 390), (0x3A, 0x3A, 0x3A))
+        ImageDraw.Draw(img).rectangle((300, 110, 900, 280), fill=(0xE8, 0xDC, 0xC8))
+        buf = BytesIO(); img.save(buf, format='PNG'); return buf.getvalue()
+
+    def _data_ramai(self):
+        return CardData(
+            lomba="Tulis cerita 3 kalimat\n- Tema: hujan di kafe\n- Kirim di thread ini\n- Tanpa akun anonim\n#jangan-chat",
+            hadiah="400 EXP + 75 koin\nRole 'Penjaga Cerita'\nDitampilkan di gallery #interface",
+            deadline="26 Des 2026, 23:00 WIB\nentry per anggota #general",
+            poster=self._poster_ramai(),
+        )
+
+    def _data_pendek(self):
+        return CardData(
+            lomba="sadddddddddd",
+            hadiah="asddddddddd",
+            deadline="sadddddddddddddddd",
+            poster=self._poster_ramai(),
+        )
+
+    def test_6a_a_ramai_embed_poster_min_or_truncated(self):
+        res = render_card(self._data_ramai(), profile='embed')
+        L = res.layout
+        # poster_h >= 80 ATAU truncated True; height <= 300; tidak pernah poster_h < POSTER_MIN
+        self.assertLessEqual(L.height, 300)
+        self.assertTrue((L.poster_h is not None and L.poster_h >= 80) or any(res.truncated.values()))
+        # never poster_h < POSTER_MIN on any combination where poster used
+        if L.poster_h is not None:
+            self.assertGreaterEqual(L.poster_h, 80)
+
+    def test_6a_b_ramai_attachment_poster_and_height(self):
+        res = render_card(self._data_ramai(), profile='attachment')
+        L = res.layout
+        self.assertGreaterEqual(L.poster_h, 110)
+        self.assertLessEqual(L.height, 340)
+        # Cetak langkah yang terpilih (berguna saat run test -v)
+        print(f"\n[kasus_ramai attachment] step={L.font_step} poster_h={L.poster_h} height={L.height} truncated={res.truncated}")
+
+    def test_6a_c_pendek_attachment_step_a(self):
+        res = render_card(self._data_pendek(), profile='attachment')
+        self.assertEqual(res.layout.font_step, 'A')
+        self.assertFalse(any(res.truncated.values()))
+
+    def test_6a_d_constants_w400_w550(self):
+        g400 = geometry_for_width(400)
+        g550 = geometry_for_width(550)
+        self.assertEqual((g400['LEFT_X'], g400['LEFT_W'], g400['CENTER_X'], g400['RIGHT_X'], g400['RIGHT_W'], g400['DEADLINE_W']), (4,168,192,236,160,392))
+        self.assertEqual((g550['LEFT_X'], g550['LEFT_W'], g550['CENTER_X'], g550['RIGHT_X'], g550['RIGHT_W'], g550['DEADLINE_W']), (4,240,264,308,238,542))
+        self.assertEqual(g400['POSTER_MIN'], 80)
+        self.assertEqual(g550['POSTER_MIN'], 110)
+
+    def test_6a_e_missing_glyph_cleaned_and_gap(self):
+        from card_renderer import _clean_text
+        for ch in ["・", "┃", "｜", "│", "💬"]:
+            cleaned = _clean_text("Kumpul di #" + ch + "fotpic")
+            self.assertEqual(cleaned, "Kumpul di #fotpic", msg=f"char {repr(ch)}")
+
+        # spasi yang memang diketik biasa tidak berubah
+        self.assertEqual(_clean_text("Kumpul di fotpic"), "Kumpul di fotpic")
+
+        # Pada render, celah antara "#" dan "f" <= 3 satuan (bounding box piksel non-transparan)
+        # Render teks terisolasi untuk mengukur celah.
+        fonts = load_fonts(1, 'A')
+        font = fonts['body']
+        img = Image.new('RGBA', (400, 80), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(img)
+        # simulate cleaned text drawing
+        text = _clean_text("Kumpul di #\u30FBfotpic", font)  # ・ is missing glyph in OpenSans
+        self.assertEqual(text, "Kumpul di #fotpic")
+        draw.text((10, 20), text, font=font, fill=(255, 255, 255, 255))
+        # find bbox columns of '#' and following 'f'
+        # locate '#' x position by measuring prefix
+        prefix = "Kumpul di "
+        prefix_w = _text_width(font, prefix)
+        hash_x = 10 + int(prefix_w)
+        # scan for non-transparent pixels: find right edge of '#' block and left edge of 'f' block
+        # around the hash area
+        bbox = img.getbbox()
+        self.assertIsNotNone(bbox)
+        # find gap: look at row band where text is
+        y0, y1 = 20, 20 + font.size + 10
+        # columns with any non-transparent pixel in text band
+        cols = []
+        for x in range(img.width):
+            has = False
+            for y in range(max(0,y0), min(img.height,y1)):
+                if img.getpixel((x,y))[3] > 10:
+                    has = True; break
+            if has:
+                cols.append(x)
+        # identify gap between the '#' glyph and the 'f' glyph
+        # '#' is drawn at hash_x; find end of hash ink and start of next ink
+        # split columns into contiguous runs
+        runs = []
+        if cols:
+            run_start = cols[0]; prev = cols[0]
+            for c in cols[1:]:
+                if c == prev + 1:
+                    prev = c
+                else:
+                    runs.append((run_start, prev))
+                    run_start = c; prev = c
+            runs.append((run_start, prev))
+        # find the run that contains hash_x (the '#') and the next run ('f')
+        hash_run_idx = None
+        for i,(a,b) in enumerate(runs):
+            if a <= hash_x + 2 <= b + 2:
+                hash_run_idx = i
+                break
+        if hash_run_idx is None:
+            # fallback: find nearest run starting near hash_x
+            for i,(a,b) in enumerate(runs):
+                if abs(a - hash_x) <= font.size:
+                    hash_run_idx = i
+                    break
+        self.assertIsNotNone(hash_run_idx, f"could not find hash run, runs={runs[:8]}")
+        if hash_run_idx is not None and hash_run_idx + 1 < len(runs):
+            gap = runs[hash_run_idx+1][0] - runs[hash_run_idx][1] - 1
+            self.assertLessEqual(gap, 3, f"gap too wide: {gap}px runs={runs[:8]}")
+
+    def test_6a_no_poster_min_never_below(self):
+        # Ensure poster_h never < POSTER_MIN on any step when poster used (embed & attachment)
+        poster = self._poster_ramai()
+        data = self._data_ramai()
+        for profile in ('embed', 'attachment'):
+            min_h = round(0.20 * CARD_PROFILES[profile]['W'])
+            for step in FONT_STEPS:
+                L = compute_layout(data, poster_dipakai=True, profile=profile, poster_size=(1200, 390), step=step)
+                self.assertIsNotNone(L.poster_h)
+                self.assertGreaterEqual(L.poster_h, min_h, msg=f"{profile} step {step}")
+            res = render_card(data, profile=profile)
+            self.assertIsNotNone(res.layout.poster_h)
+            self.assertGreaterEqual(res.layout.poster_h, min_h)
 
 if __name__ == "__main__":
     unittest.main()

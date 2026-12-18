@@ -8,12 +8,15 @@ Font, tinggi baris, dan jarak label menyesuaikan isi lewat lima langkah.
 Tidak ada konversi ke RGB: alpha poster dipertahankan.
 """
 
+import logging
 import os
 import re
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+
+log = logging.getLogger(__name__)
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -43,7 +46,7 @@ MAX_IMAGE_PIXELS = 25_000_000
 
 CARD_PROFILES = {
     "embed": {"W": 400, "MAX_H": 300},
-    "attachment": {"W": 520, "MAX_H": 400},
+    "attachment": {"W": 550, "MAX_H": 340},
 }
 W = CARD_PROFILES["embed"]["W"]
 MAX_H = CARD_PROFILES["embed"]["MAX_H"]
@@ -70,7 +73,7 @@ def geometry_for_width(width: int) -> Dict[str, int]:
         "RIGHT_W": width - 4 - right_x,
         "DEADLINE_X": 4,
         "DEADLINE_W": width - 8,
-        "POSTER_MIN": 72,
+        "POSTER_MIN": round(0.20 * width),
         "POSTER_MAX": round(0.425 * width),
     }
 
@@ -323,9 +326,87 @@ _EMOJI_RE = re.compile(
 )
 
 
-def _clean_text(text: str | None) -> str:
+def _clean_text(text: str | None, font: ImageFont.FreeTypeFont | None = None) -> str:
     s = normalize_card_text(text)
+    # Buang emoji (tidak pernah digambar di kartu).
     s = _EMOJI_RE.sub("", s)
+
+    if font is None:
+        # Untuk pemanggilan langsung (tes/util), coba pakai font body aktif.
+        try:
+            font = load_fonts(1, "A")["body"]
+        except Exception:
+            font = None
+
+    if font is not None:
+        try:
+            missing_mask = font.getmask("\uFFFF")
+            missing_bytes = bytes(missing_mask)
+        except Exception:
+            missing_mask = None
+            missing_bytes = None
+        if missing_mask is not None:
+            out: list[str] = []
+            dropped: list[str] = []
+            dropped_since_hash = False
+            seen_hash = False
+            hash_out_index = 0
+            for ch in s:
+                if ch in (" ", "\n"):
+                    if seen_hash and dropped_since_hash:
+                        # Spasi setelah '#' dalam wilayah yang mengandung glyph-missing: buang.
+                        if ch == "\n":
+                            out.append(ch)
+                            seen_hash = False
+                            dropped_since_hash = False
+                        # else: skip space
+                    else:
+                        out.append(ch)
+                        if ch == "\n":
+                            seen_hash = False
+                            dropped_since_hash = False
+                    continue
+
+                is_missing = False
+                try:
+                    m = font.getmask(ch)
+                    # Spec: sama dengan getmask("\uFFFF"). Dibandingkan isi mask
+                    # (bukan identitas objek) agar stabil lintas Pillow.
+                    is_missing = (bytes(m) == missing_bytes) or (m.getbbox() is None)
+                except Exception:
+                    is_missing = False
+
+                if is_missing:
+                    dropped.append(f"U+{ord(ch):04X}")
+                    if seen_hash and not dropped_since_hash:
+                        # Hapus spasi yang sudah terlanjur ditulis tepat setelah '#'.
+                        while len(out) > hash_out_index and out[-1] == " ":
+                            out.pop()
+                        dropped_since_hash = True
+                    elif seen_hash:
+                        dropped_since_hash = True
+                    continue
+
+                # visible kept char
+                out.append(ch)
+                if ch == "#":
+                    seen_hash = True
+                    dropped_since_hash = False
+                    hash_out_index = len(out)
+                else:
+                    seen_hash = False
+                    dropped_since_hash = False
+
+            if dropped:
+                seen_codes: set[str] = set()
+                uniq: list[str] = []
+                for code in dropped:
+                    if code not in seen_codes:
+                        seen_codes.add(code)
+                        uniq.append(code)
+                log.info("card_renderer: dropped missing-glyph chars: %s", " ".join(uniq))
+            s = "".join(out)
+
     if not s.strip():
         return "-"
     return s
@@ -450,6 +531,7 @@ def compute_layout(
     style = style_for_profile(profile)
     width = int(style["W"])
     max_h = int(style["MAX_H"])
+    poster_min = int(style["POSTER_MIN"])
     poster_ideal = _poster_ideal_height(style, poster_size) if poster_dipakai else None
 
     def build(step_key: str, use_fonts: Optional[dict] = None) -> CardLayout:
@@ -459,9 +541,9 @@ def compute_layout(
         line_h = int(sizes["tinggi baris"])
         label_to_text = int(sizes["label→teks"])
 
-        lomba = _wrap_text(_clean_text(data.lomba), body_font, int(style["LEFT_W"]))
-        hadiah = _wrap_text(_clean_text(data.hadiah), body_font, int(style["RIGHT_W"]))
-        deadline = _wrap_text(_clean_text(data.deadline), body_font, int(style["DEADLINE_W"]))
+        lomba = _wrap_text(_clean_text(data.lomba, body_font), body_font, int(style["LEFT_W"]))
+        hadiah = _wrap_text(_clean_text(data.hadiah, body_font), body_font, int(style["RIGHT_W"]))
+        deadline = _wrap_text(_clean_text(data.deadline, body_font), body_font, int(style["DEADLINE_W"]))
         truncated = {"lomba": False, "hadiah": False, "deadline": False, "height": False}
 
         def measure():
@@ -479,10 +561,17 @@ def compute_layout(
             )
             return h_kolom, deadline_block, non_poster
 
+        def over_limit(non_poster: int) -> bool:
+            # Dengan poster, langkah dianggap muat hanya bila ruang poster
+            # minimum (POSTER_MIN) masih tersedia di bawah MAX_H.
+            if poster_dipakai:
+                return non_poster + poster_min > max_h
+            return non_poster > max_h
+
         h_kolom, deadline_block, non_poster = measure()
-        # Langkah E adalah batas bawah. Bila masih meluap, baris dipangkas dan
-        # dipandai (tidak pernah dipotong diam-diam).
-        while non_poster > max_h:
+        # Langkah E adalah batas bawah. Bila masih meluap, baris dipangkas
+        # (baris terbanyak dulu) dan dipandai, tidak pernah dipotong diam-diam.
+        while over_limit(non_poster):
             pilihan = [
                 (len(lomba), "lomba", int(style["LEFT_W"])),
                 (len(hadiah), "hadiah", int(style["RIGHT_W"])),
@@ -503,7 +592,11 @@ def compute_layout(
             h_kolom, deadline_block, non_poster = measure()
 
         if poster_dipakai:
-            poster_h = max(0, min(int(poster_ideal), max_h - non_poster))
+            available = max_h - non_poster
+            poster_h = min(int(poster_ideal), available)
+            if poster_h < poster_min:
+                # Seharusnya tidak terjadi karena over_limit() menjaga ruang.
+                poster_h = poster_min
             height = poster_h + non_poster
             poster_rect: Optional[Tuple[int, int, int, int]] = (0, 0, width, poster_h)
             mode = _poster_mode(width, poster_h, poster_size, poster_transparan)
@@ -555,11 +648,8 @@ def compute_layout(
         layout = None
         for key in FONT_STEPS:
             candidate = build(key)
-            if (
-                candidate.non_poster <= max_h
-                and candidate.height <= max_h
-                and not any(candidate.truncated.values())
-            ):
+            poster_ok = (not poster_dipakai) or ((max_h - candidate.non_poster) >= poster_min)
+            if poster_ok and candidate.height <= max_h and not any(candidate.truncated.values()):
                 layout = candidate
                 break
         if layout is None:
