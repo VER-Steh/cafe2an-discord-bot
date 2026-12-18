@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import discord
+
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,7 +44,8 @@ def _load_main_snippet():
         assert m, def_name
         return m.group(0)
     for name in [
-        '_potong_field', '_env_flag', '_format_truncation_notice',
+        '_potong_field', '_env_flag', '_normalize_delivery_note',
+        'build_delivery_line', '_format_truncation_notice',
         'build_challenge_content', 'build_challenge_embed',
         'build_challenge_image_embed', 'build_challenge_followup',
     ]:
@@ -195,6 +198,82 @@ class ChallengeIntegrationTests(unittest.TestCase):
         self.assertEqual(render_calls, [])
         self.assertEqual(edited['attachments'], existing_attachments)
         self.assertEqual(edited['content'], '**\u2726 CHALLANGES CAFE2_AN**\n-# OPEN \u2022 29/50')
+
+
+
+class ChallengeDelivery6BTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.ns = _load_main_snippet()
+
+    def test_a_content_delivery_line_three_combinations(self):
+        # hanya channel
+        c = self.ns['build_challenge_content'](1, delivery_channel_id=123, delivery_note='')
+        self.assertEqual(c, "**\u2726 CHALLANGES CAFE2_AN**\n-# OPEN \u2022 01/50\n-# Kirim di: <#123>")
+        # hanya catatan
+        c = self.ns['build_challenge_content'](1, delivery_channel_id=None, delivery_note='kirim via DM')
+        self.assertEqual(c, "**\u2726 CHALLANGES CAFE2_AN**\n-# OPEN \u2022 01/50\n-# Kirim di: kirim via DM")
+        # keduanya
+        c = self.ns['build_challenge_content'](1, delivery_channel_id=123, delivery_note='kirim via DM')
+        self.assertEqual(c, "**\u2726 CHALLANGES CAFE2_AN**\n-# OPEN \u2022 01/50\n-# Kirim di: <#123> \u2022 kirim via DM")
+
+        # embed mode: baris ke-2 description setelah baris status
+        e = self.ns['build_challenge_image_embed'](2, 'challenge-2.png', delivery_channel_id=456, delivery_note='')
+        self.assertEqual(e.description, "-# OPEN \u2022 02/50\n-# Kirim di: <#456>")
+        e = self.ns['build_challenge_image_embed'](2, 'challenge-2.png', delivery_channel_id=None, delivery_note='catatan saja')
+        self.assertEqual(e.description, "-# OPEN \u2022 02/50\n-# Kirim di: catatan saja")
+        e = self.ns['build_challenge_image_embed'](2, 'challenge-2.png', delivery_channel_id=456, delivery_note='catatan saja')
+        self.assertEqual(e.description, "-# OPEN \u2022 02/50\n-# Kirim di: <#456> \u2022 catatan saja")
+
+    def test_b_without_delivery_no_line(self):
+        c = self.ns['build_challenge_content'](5)
+        self.assertEqual(c, "**\u2726 CHALLANGES CAFE2_AN**\n-# OPEN \u2022 05/50")
+        c2 = self.ns['build_challenge_content'](5, delivery_channel_id=None, delivery_note='')
+        self.assertEqual(c2, c)
+        e = self.ns['build_challenge_image_embed'](5, 'challenge-5.png')
+        self.assertEqual(e.description, "-# OPEN \u2022 05/50")
+
+    def test_c_note_everyone_does_not_ping(self):
+        # catatan mengandung @everyone tapi send pakai allowed_mentions.none()
+        note = '@everyone halo'
+        line = self.ns['build_delivery_line'](None, note)
+        self.assertEqual(line, '-# Kirim di: @everyone halo')
+        # allowed_mentions.none() must disable everyone/roles/users
+        am = discord.AllowedMentions.none()
+        self.assertFalse(am.everyone)
+        self.assertFalse(am.roles)
+        self.assertFalse(am.users)
+        # pastikan kode kirim challenge memakai allowed_mentions.none()
+        src = (ROOT / 'main.py').read_text(encoding='utf-8')
+        self.assertIn('allowed_mentions=discord.AllowedMentions.none()', src)
+
+    def test_d_old_data_without_columns_still_works(self):
+        # old rows have no delivery fields: content/description build fine with defaults
+        c = self.ns['build_challenge_content'](10)
+        self.assertIn('OPEN \u2022 10/50', c)
+        self.assertNotIn('Kirim di:', c)
+        e = self.ns['build_challenge_image_embed'](10, 'challenge-10.png')
+        self.assertNotIn('Kirim di:', e.description)
+        # delivery note sanitizer tolerates None
+        self.assertEqual(self.ns['build_delivery_line'](None, None), '')
+        self.assertEqual(self.ns['_normalize_delivery_note'](None), '')
+
+    def test_e_counter_preserves_delivery_line(self):
+        # counter/status update rebuilds content but preserves delivery info
+        before = self.ns['build_challenge_content'](29, status='OPEN', delivery_channel_id=777, delivery_note='jangan telat')
+        after = self.ns['build_challenge_content'](29, status='CLOSED', delivery_channel_id=777, delivery_note='jangan telat')
+        self.assertIn('-# Kirim di: <#777> \u2022 jangan telat', before)
+        self.assertIn('-# Kirim di: <#777> \u2022 jangan telat', after)
+        self.assertIn('-# CLOSED \u2022 29/50', after)
+        # embed mode too
+        e_before = self.ns['build_challenge_image_embed'](29, 'challenge-29.png', delivery_channel_id=777, delivery_note='jangan telat', status='OPEN')
+        e_after = self.ns['build_challenge_image_embed'](29, 'challenge-29.png', delivery_channel_id=777, delivery_note='jangan telat', status='CLOSED')
+        self.assertEqual(e_before.description.splitlines()[1], e_after.description.splitlines()[1])
+
+    def test_note_max_100_and_single_line(self):
+        long = 'a' * 120
+        self.assertEqual(len(self.ns['_normalize_delivery_note'](long)), 100)
+        self.assertEqual(self.ns['_normalize_delivery_note']('halo\nbaris2'), 'halo baris2')
 
 
 if __name__ == '__main__':

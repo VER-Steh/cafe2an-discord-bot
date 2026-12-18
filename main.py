@@ -341,6 +341,16 @@ def init_db() -> None:
             conn.execute("ALTER TABLE challenges ADD COLUMN poster_path TEXT NOT NULL DEFAULT ''")
         except sqlite3.OperationalError:
             pass
+
+        # TUGAS 6B - info pengiriman native (opsional).
+        try:
+            conn.execute("ALTER TABLE challenges ADD COLUMN delivery_channel_id INTEGER")
+        except sqlite3.OperationalError:
+            pass
+        try:
+            conn.execute("ALTER TABLE challenges ADD COLUMN delivery_note TEXT NOT NULL DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass
         conn.commit()
 
 
@@ -475,7 +485,8 @@ def challenge_code(number: int) -> str:
 def save_challenge(guild_id: int, number: int, code: str, challenge_text: str,
                    reward_text: str, channel_id: int, message_id: int,
                    created_by: int, attachment_url: str = "", deadline: str = "",
-                   poster_path: str = "") -> bool:
+                   poster_path: str = "", delivery_channel_id: int | None = None,
+                   delivery_note: str = "") -> bool:
     """F31 - simpan challenge yang sudah berhasil dikirim."""
     try:
         with closing(sqlite3.connect(DB_PATH)) as conn:
@@ -484,13 +495,15 @@ def save_challenge(guild_id: int, number: int, code: str, challenge_text: str,
                 INSERT INTO challenges (
                     guild_id, number, code, challenge_text, reward_text,
                     channel_id, message_id, created_by, attachment_url,
-                    winners, timestamp, deadline, poster_path
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)
+                    winners, timestamp, deadline, poster_path,
+                    delivery_channel_id, delivery_note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?)
                 """,
                 (
                     guild_id, number, code, challenge_text, reward_text,
                     channel_id, message_id, created_by, attachment_url,
                     datetime.now(timezone.utc).isoformat(), deadline, poster_path,
+                    delivery_channel_id, (delivery_note or ""),
                 ),
             )
             conn.commit()
@@ -512,7 +525,7 @@ def get_challenges(guild_id: int) -> list[dict]:
     kolom = (
         "number", "code", "challenge_text", "reward_text", "channel_id",
         "message_id", "created_by", "attachment_url", "winners", "timestamp",
-        "deadline",
+        "deadline", "delivery_channel_id", "delivery_note",
     )
     try:
         with closing(sqlite3.connect(DB_PATH)) as conn:
@@ -1924,16 +1937,54 @@ def build_challenge_embed(number: int, challenge_text: str, reward_text: str,
     return embed
 
 
-def build_challenge_content(number: int, status: str = "OPEN") -> str:
+def _normalize_delivery_note(note: str | None) -> str:
+    """Catatan kirim: teks pendek, satu baris, maks 100 karakter."""
+    note = (note or "").replace("\r", " ").replace("\n", " ").strip()
+    if len(note) > 100:
+        note = note[:100].rstrip()
+    return note
+
+
+def build_delivery_line(delivery_channel_id: int | None = None,
+                        delivery_note: str | None = None) -> str:
+    """Baris native info pengiriman (6B). Kosong bila tidak ada info."""
+    note = _normalize_delivery_note(delivery_note)
+    parts = []
+    if delivery_channel_id:
+        parts.append(f"<#{int(delivery_channel_id)}>")
+    if note:
+        parts.append(note)
+    if not parts:
+        return ""
+    return "-# Kirim di: " + " \u2022 ".join(parts)
+
+
+def build_challenge_content(number: int, status: str = "OPEN",
+                            delivery_channel_id: int | None = None,
+                            delivery_note: str | None = None) -> str:
     """Baris native untuk mode attachment (tanpa embed)."""
-    return f"**\u2726 CHALLANGES CAFE2_AN**\n-# {status} \u2022 {number:02d}/{CHALLENGE_TOTAL}"
+    lines = [
+        f"**\u2726 CHALLANGES CAFE2_AN**",
+        f"-# {status} \u2022 {number:02d}/{CHALLENGE_TOTAL}",
+    ]
+    delivery = build_delivery_line(delivery_channel_id, delivery_note)
+    if delivery:
+        lines.append(delivery)
+    return "\n".join(lines)
 
 
-def build_challenge_image_embed(number: int, image_name: str) -> discord.Embed:
+def build_challenge_image_embed(number: int, image_name: str,
+                                delivery_channel_id: int | None = None,
+                                delivery_note: str | None = None,
+                                status: str = "OPEN") -> discord.Embed:
     """Kartu challange mode embed: judul/status sama, konten dari PNG attachment."""
+    desc_lines = [f"-# {status} \u2022 {number:02d}/{CHALLENGE_TOTAL}"]
+    delivery = build_delivery_line(delivery_channel_id, delivery_note)
+    if delivery:
+        desc_lines.append(delivery)
     embed = discord.Embed(
         title="\u2726 CHALLANGES CAFE2_AN",
-        description=f"-# OPEN \u2022 {number:02d}/{CHALLENGE_TOTAL}",
+        description="\n".join(desc_lines),
         color=CHALLENGE_EMBED_COLOR,
     )
     embed.set_image(url=f"attachment://{image_name}")
@@ -1964,8 +2015,11 @@ def build_challenge_followup(code: str, number: int, notices: dict | None,
 class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
     """F31 — pop-up isi challenge; lampiran jadi FileUpload di dalam modal."""
 
-    def __init__(self):
+    def __init__(self, kirim_ke: discord.abc.GuildChannel | None = None,
+                 catatan_kirim: str | None = None):
         super().__init__(timeout=900)
+        self.delivery_channel_id = kirim_ke.id if kirim_ke is not None else None
+        self.delivery_note = _normalize_delivery_note(catatan_kirim)
 
         def kotak(**kw):
             # Sama seperti F30: teks label ada di pembungkus Label.
@@ -2104,12 +2158,21 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
                     send_files.append(f)
             if active_mode == "attachment":
                 # Mode bawaan: tanpa embed, kartu sebagai lampiran biasa.
-                send_content = build_challenge_content(nomor)
+                send_content = build_challenge_content(
+                    nomor,
+                    delivery_channel_id=self.delivery_channel_id,
+                    delivery_note=self.delivery_note,
+                )
                 send_embed = None
             else:
                 # Mode embed: satu embed + satu gambar kartu, tanpa lampiran kartu kedua.
                 send_content = None
-                send_embed = build_challenge_image_embed(nomor, card_name)
+                send_embed = build_challenge_image_embed(
+                    nomor,
+                    card_name,
+                    delivery_channel_id=self.delivery_channel_id,
+                    delivery_note=self.delivery_note,
+                )
         else:
             # legacy fallback (or toggle off / render failed)
             poster_name_legacy = next((f.filename for f in files if (Path(f.filename or '').suffix.lower() in EKSTENSI_GAMBAR_EMBED)), "")
@@ -2118,7 +2181,12 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
             send_files = files
 
         try:
-            posted = await channel.send(content=send_content, embed=send_embed, files=send_files)
+            posted = await channel.send(
+                content=send_content,
+                embed=send_embed,
+                files=send_files,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
         except (discord.Forbidden, discord.HTTPException) as e:
             log.error("Gagal mengirim challenge %s: %s", code, e)
             await interaction.followup.send(
@@ -2139,6 +2207,8 @@ class ChallengeModal(discord.ui.Modal, title="Buat challenge"):
             attachment_url=attachment_url,
             deadline=deadline,
             poster_path=poster_path,
+            delivery_channel_id=self.delivery_channel_id,
+            delivery_note=self.delivery_note,
         )
         await interaction.followup.send(
             build_challenge_followup(
@@ -4018,10 +4088,18 @@ async def purge(interaction: discord.Interaction, amount: int):
     name="challange",
     description="Buat challenge baru lewat pop-up (admin).",
 )
+@app_commands.describe(
+    kirim_ke="Channel tujuan pengiriman (opsional).",
+    catatan_kirim="Catatan singkat pengiriman (opsional, maks 100 karakter).",
+)
 @app_commands.default_permissions(administrator=True)
 @app_commands.checks.has_permissions(administrator=True)
 @app_commands.guild_only()
-async def challange(interaction: discord.Interaction):
+async def challange(
+    interaction: discord.Interaction,
+    kirim_ke: discord.abc.GuildChannel | None = None,
+    catatan_kirim: str | None = None,
+):
     channel = interaction.channel
     if not isinstance(channel, discord.TextChannel):
         await interaction.response.send_message(
@@ -4039,7 +4117,9 @@ async def challange(interaction: discord.Interaction):
         return
 
     # Sejak discord.py 2.7, file diunggah langsung lewat FileUpload di modal.
-    await interaction.response.send_modal(ChallengeModal())
+    await interaction.response.send_modal(
+        ChallengeModal(kirim_ke=kirim_ke, catatan_kirim=catatan_kirim)
+    )
 
 
 @bot.tree.command(

@@ -39,11 +39,15 @@ class TestCardText(unittest.TestCase):
 
     def test_status_lain_yang_ada_mengikuti_format_sama(self):
         ns = _load_main_snippet()
-        # Tidak ada builder dengan argumen status lain di repo ini.
-        for name in ('build_challenge_embed', 'build_challenge_image_embed'):
-            parameter = inspect.signature(ns[name]).parameters
-            self.assertNotIn('status', parameter)
-            self.assertNotIn('state', parameter)
+        # Builder lama tidak punya status/state; image embed boleh status (default OPEN)
+        # agar jalur counter/edit bisa mempertahankan baris delivery (6B) tanpa ubah format.
+        legacy_params = inspect.signature(ns['build_challenge_embed']).parameters
+        self.assertNotIn('status', legacy_params)
+        self.assertNotIn('state', legacy_params)
+        img_params = inspect.signature(ns['build_challenge_image_embed']).parameters
+        self.assertNotIn('state', img_params)
+        if 'status' in img_params:
+            self.assertEqual(img_params['status'].default, 'OPEN')
         embed = ns['build_challenge_image_embed'](29, 'challenge-29.png')
         self.assertEqual(embed.title, '✦ CHALLANGES CAFE2_AN')
         self.assertEqual(embed.description, '-# OPEN • 29/50')

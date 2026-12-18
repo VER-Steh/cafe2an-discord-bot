@@ -16,9 +16,9 @@ Worktree kerja: C:\Users\Lenovo\AppData\Local\Temp\opencode\cafe2an-card-render 
 | 5A - Kesetiaan input + teks embed | SELESAI | `card_text.py` normalisasi; deadline modal `paragraph`; judul `✦ CHALLANGES CAFE2_AN`; counter hanya di description. 33 tes OK. Commit `c548c5c`. |
 | 5B - Renderer adaptif | SELESAI | Profil embed/attachment adaptif (5A-5C lama), 5 langkah font A-E, OpenSans-Medium, OUTPUT_SCALE=3, poster cover/contain/alpha-contain, truncation terlapor. 34 tes OK. Commit `c548c5c`. |
 | 5C - Notifikasi + mode lampiran | SELESAI | Lampiran profil 520 + notifikasi truncasi ephemeral (superseded oleh 6A). 38 tes OK. Commit `c548c5c`. |
-| 6A - Perbaikan renderer dan mode | SEDANG DIKERJAKAN | Profil embed 400x300 / attachment 550x340, POSTER_MIN tegak, glyph-missing dibuang, mode `CHALLENGE_CARD_MODE` (default attachment), preview baru. |
-| 6B - Info pengiriman native | BELUM | Menunggu setelah 6A. |
-| 6C - Checklist manual | BELUM | Menunggu setelah 6B. |
+| 6A - Perbaikan renderer dan mode | SELESAI | Profil embed 400x300 / attachment 550x340, POSTER_MIN tegak, glyph-missing dibuang, mode `CHALLENGE_CARD_MODE` (default attachment), preview baru. Commit `abaefac`. |
+| 6B - Info pengiriman native | SELESAI | Opsi `/challange` `kirim_ke` + `catatan_kirim` (<=100, 1 baris), simpan opsional di DB (migrasi), baris native `-# Kirim di: ...` di attachment (baris 3) / embed (baris 2 deskripsi), `allowed_mentions.none()`, counter builder dukung status+delivery. Tidak ada command edit challenge di repo. 53 tes OK. |
+| 6C - Checklist manual | BELUM | Menunggu perintah `lanjut`. |
 
 ## Catatan penting (dari Tugas 0)
 - File target prompt adalah `bot_komunitas.py`, tetapi repo ini memakai `main.py` (single-file). Tidak ada `bot_komunitas.py`.
@@ -53,3 +53,5 @@ Worktree kerja: C:\Users\Lenovo\AppData\Local\Temp\opencode\cafe2an-card-render 
 - [ ] Cek tema terang: teks krem tidak terbaca — batasan yang diketahui, hanya dilaporkan.
 
 Catatan: poster lama yang tersimpan lokal setelah konversi RGB **tidak bisa dipulihkan**; unggah ulang poster aslinya bila ingin alpha kembali.
+
+- 2026-12-16: Tugas 6B selesai. Investigasi (step 1): /challange (main.py:4017-4043) hanya punya modal tanpa param; tidak ada command/button edit challenge (yang ada hanya /challange-menang). challenges pakai kolom eksplisit + migrasi ALTER TABLE ... ADD COLUMN try/except; challenge send tanpa llowed_mentions. Implementasi: tambah param /challange opsional kirim_ke (channel) + catatan_kirim (<=100, 1 baris, dinormalisasi); simpan opsional ke DB (delivery_channel_id INTEGER nullable, delivery_note TEXT default '') via migrasi; helper _normalize_delivery_note/uild_delivery_line; uild_challenge_content/uild_challenge_image_embed menambah baris delivery bila ada (attachment: baris ke-3 content; embed: baris ke-2 description setelah status). Kirim challenge pakai llowed_mentions=discord.AllowedMentions.none() (catatan @everyone tidak ping). Counter/edit belum ada di repo; builder mendukung status+delivery untuk preservasi. Tes baru 6 (ChallengeDelivery6BTests a-e + note normalize) = total 53 OK; py_compile OK. Penyesuaian kecil: test 	est_status_lain_yang_ada_mengikuti_format_sama (6A) diubah agar menerima status default OPEN pada uild_challenge_image_embed (dibutuhkan untuk preservasi status+delivery 6B; format output tetap sama). Tidak ada commit/push sampai tahap laporan.
